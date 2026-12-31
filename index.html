@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#E7F4FF">
+<title>교실 화면</title>
+<meta name="app-version" content="1.0.0">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/style.css?v=100">
+</head>
+<body data-screen="morning">
+<div id="stage">
+
+  <!-- 상시 날씨·미세먼지 배지 (밝은 화면 우상단) -->
+  <div class="weather is-empty" id="weatherGlobal" title="날씨·미세먼지"></div>
+
+  <!-- ═══════════ 01 아침 (등교 · 1교시 전) ═══════════ -->
+  <section class="screen scr-morning" id="scr-morning">
+    <div class="sun"></div><div class="blob"></div><div class="blob2"></div>
+    <div class="chip datechip">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+      <span id="morDate">3월 15일 월요일</span>
+    </div>
+    <div class="clockwrap">
+      <div class="clock" id="morClock">08:42</div>
+      <div class="phase" id="morPhase">1교시 전</div>
+    </div>
+    <div class="tasks">
+      <div class="headline" id="morHeadline"></div>
+      <div class="list" id="morTasks"></div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 02 쉬는 시간 ═══════════ -->
+  <section class="screen scr-break" id="scr-break">
+    <div class="blob br-blob1"></div><div class="blob br-blob2"></div><div class="blob br-blob3"></div><div class="br-dots"></div>
+    <div class="chip br-chip">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><circle cx="12" cy="20" r="1.2" fill="currentColor"/></svg>
+      쉬는 시간
+    </div>
+    <div class="br-main">
+      <div class="br-big1" id="brLine1">화장실 다녀오고</div>
+      <div class="br-big2" id="brLine2"></div>
+    </div>
+    <div class="br-ring">
+      <svg viewBox="0 0 450 450">
+        <defs><linearGradient id="brGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3ED6A9"/><stop offset="1" stop-color="#12A07E"/></linearGradient></defs>
+        <circle cx="235" cy="235" r="200" fill="#FFFFFF" stroke="#D5F1E7" stroke-width="30"/>
+        <circle id="brArc" cx="235" cy="235" r="200" fill="none" stroke="url(#brGrad)" stroke-width="30" stroke-linecap="round" stroke-dasharray="904.8 1256.6" transform="rotate(-90 235 235)"/>
+      </svg>
+      <div class="br-ringtime"><div class="lb">남은 시간</div><div class="tm" id="brTime">05:24</div></div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 03 점심 시간 ═══════════ -->
+  <section class="screen scr-lunch" id="scr-lunch">
+    <div class="blob lu-blob1"></div><div class="blob lu-blob2"></div><div class="lu-dots"></div>
+    <div class="chip lu-chip">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18c0 5-4 9-9 9s-9-4-9-9z"/><path d="M8.5 8c0-1.6 1.2-1.8 1.2-3.6M12.5 8c0-1.6 1.2-1.8 1.2-3.6M16.5 8c0-1.6 1.2-1.8 1.2-3.6"/></svg>
+      오늘의 점심
+    </div>
+    <div class="lu-menu" id="luMenu"></div>
+    <div class="lu-count">
+      <div class="lu-lb">식사 정리까지</div>
+      <div class="lu-tm" id="luTime">18:40</div>
+      <div class="lu-bar"><i id="luBar"></i></div>
+      <div class="lu-ctrl">
+        <button class="lu-cbtn" id="luMinus" title="1분 줄이기">−1분</button>
+        <button class="lu-cbtn round play" id="luToggle" title="시작·일시정지"><svg viewBox="0 0 24 24"><polygon points="7,4.5 19.5,12 7,19.5" fill="currentColor"/></svg></button>
+        <button class="lu-cbtn round" id="luReset" title="초기화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><polyline points="3,4 3,9.5 8.5,9.5"/></svg></button>
+        <button class="lu-cbtn" id="luPlus" title="1분 늘리기">+1분</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 04 수업 시간 (까만 화면) ═══════════ -->
+  <section class="screen scr-class" id="scr-class">
+    <div class="cls-wake" id="clsWake" role="button" tabindex="0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M6.8 6.8a8 8 0 1 0 10.4 0"/></svg>
+      화면 켜기
+    </div>
+  </section>
+
+  <!-- ═══════════ 05 청소 시간 ═══════════ -->
+  <section class="screen scr-cleaning" id="scr-cleaning">
+    <div class="blob cl-blob1"></div><div class="blob cl-blob2"></div><div class="blob cl-blob3"></div>
+    <div class="cl-wrap">
+      <div class="cl-head">
+        <div class="cl-title">
+          <div class="cl-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 3l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1L3.5 10l5.1-1.9z"/><path d="M18.5 14.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg></div>
+          <h1>청소 시간</h1>
+        </div>
+        <div class="cl-weather weather is-empty"></div>
+        <div class="cl-music">
+          <div class="cl-disc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5.5l11-2.2v12.4"/><circle cx="6.3" cy="18" r="2.9"/><circle cx="17.3" cy="15.7" r="2.9"/></svg></div>
+          <div class="cl-mlabel" id="clTrack">청소 노래</div>
+          <button class="cl-rbtn" id="clPlay" title="재생"><svg viewBox="0 0 24 24"><polygon points="7.5,4.5 19.5,12 7.5,19.5" fill="currentColor"/></svg></button>
+          <button class="cl-rbtn" id="clPause" title="일시정지"><svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/></svg></button>
+          <button class="cl-pick" id="clPick" title="기기 안의 음악 파일 고르기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="3.8" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="3.8" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="3.8" cy="18" r="1.4" fill="currentColor" stroke="none"/></svg>
+            곡 선택
+          </button>
+          <input type="file" id="clFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac" hidden>
+          <div class="cl-vol">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5v5h4l4.5 4V5.5l-4.5 4z" fill="currentColor" stroke="none"/><path d="M15.5 9.2a4.4 4.4 0 0 1 0 5.6M18.2 6.6a8 8 0 0 1 0 10.8"/></svg>
+            <input type="range" id="clVol" class="cl-volr" min="0" max="100" step="1" value="70" aria-label="음량">
+          </div>
+        </div>
+      </div>
+
+      <div class="cl-sect"><i></i>청소 순서</div>
+      <div class="cl-steps" id="clSteps"></div>
+
+      <div class="cl-sect"><i></i>구역별 담당</div>
+      <div class="cl-zones" id="clZones"></div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 타이머 · 파이 타이머 · 스톱워치 ═══════════ -->
+  <section class="screen scr-timer" id="scr-timer">
+    <div class="blob tm-blob1"></div><div class="blob tm-blob2"></div><div class="tm-dots"></div>
+    <div class="tm-tabs" id="tmTabs">
+      <button class="tm-tab on" data-tmode="timer">타이머</button>
+      <button class="tm-tab" data-tmode="pie">파이 타이머</button>
+      <button class="tm-tab" data-tmode="stopwatch">스톱워치</button>
+    </div>
+
+    <div class="tm-panel" data-tpanel="timer">
+      <div class="tm-card" id="tmCard">
+        <div class="tm-tm" id="tmTime">03:00</div>
+        <div class="tm-prog"><i id="tmBar"></i></div>
+      </div>
+    </div>
+
+    <div class="tm-panel" data-tpanel="pie" hidden>
+      <div class="pie-wrap">
+        <svg id="pieSvg" viewBox="0 0 460 460" aria-label="파이 타이머"></svg>
+        <div class="pie-center">
+          <div class="pie-lb">남은 시간</div>
+          <div class="pie-tm" id="pieTime">10:00</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tm-panel" data-tpanel="stopwatch" hidden>
+      <div class="tm-card" id="swCard">
+        <div class="tm-tm sw" id="swTime">00:00.00</div>
+        <div class="tm-prog"><i id="swBar"></i></div>
+      </div>
+    </div>
+
+    <div class="tm-mins" id="tmMins">
+      <div class="tm-quick" id="tmQuick">
+        <button class="mbtn" data-min="1">1분</button>
+        <button class="mbtn on" data-min="3">3분</button>
+        <button class="mbtn" data-min="5">5분</button>
+        <button class="mbtn" data-min="10">10분</button>
+      </div>
+      <div class="tm-custom">
+        <input id="tmInMin" class="tin" type="number" min="0" max="99" inputmode="numeric" aria-label="분"><span class="unit">분</span>
+        <input id="tmInSec" class="tin" type="number" min="0" max="59" inputmode="numeric" aria-label="초"><span class="unit">초</span>
+        <button class="mbtn apply" id="tmApply">적용</button>
+      </div>
+    </div>
+
+    <div class="tm-ctrls">
+      <button class="cbtn start" id="tmStart"><svg viewBox="0 0 24 24"><polygon points="7,4.5 19.5,12 7,19.5" fill="currentColor"/></svg>시작</button>
+      <button class="cbtn pause" id="tmPause"><svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.5" fill="currentColor"/></svg>일시정지</button>
+      <button class="cbtn reset" id="tmReset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><polyline points="3,4 3,9.5 8.5,9.5"/></svg>초기화</button>
+    </div>
+  </section>
+
+  <!-- ═══════════ 다음은 누구 차례? ═══════════ -->
+  <section class="screen scr-pick" id="scr-pick">
+    <div class="blob pk-blob1"></div><div class="blob pk-blob2"></div>
+    <svg class="pk-confetti" viewBox="0 0 1600 900" fill="none" aria-hidden="true">
+      <g opacity=".85">
+        <rect x="66" y="132" width="16" height="30" rx="5" fill="#FFB8C9" transform="rotate(22 74 147)"/>
+        <circle cx="150" cy="70" r="9" fill="#8FD3FF"/>
+        <polygon points="214,128 232,164 196,164" fill="#FFDD7A" transform="rotate(-18 214 146)"/>
+        <rect x="40" y="286" width="16" height="30" rx="5" fill="#9CE7CB" transform="rotate(-28 48 301)"/>
+        <circle cx="118" cy="408" r="10" fill="#FFA6B8"/>
+        <polygon points="60,520 80,560 40,560" fill="#D2C4FF" transform="rotate(24 60 540)"/>
+        <rect x="132" y="640" width="16" height="30" rx="5" fill="#FFDD7A" transform="rotate(40 140 655)"/>
+        <circle cx="72" cy="790" r="9" fill="#8FD3FF"/>
+        <rect x="250" y="822" width="16" height="30" rx="5" fill="#FFB8C9" transform="rotate(-20 258 837)"/>
+        <circle cx="420" cy="866" r="9" fill="#9CE7CB"/>
+        <polygon points="590,840 610,880 570,880" fill="#FFDD7A" transform="rotate(16 590 860)"/>
+        <rect x="760" y="852" width="16" height="30" rx="5" fill="#9CE7CB" transform="rotate(-30 768 867)"/>
+        <circle cx="930" cy="864" r="10" fill="#FFA6B8"/>
+        <polygon points="1090,842 1108,880 1072,880" fill="#D2C4FF" transform="rotate(-14 1090 860)"/>
+        <rect x="1250" y="836" width="16" height="30" rx="5" fill="#8FD3FF" transform="rotate(26 1258 851)"/>
+        <circle cx="1410" cy="852" r="9" fill="#FFDD7A"/>
+        <rect x="1522" y="768" width="16" height="30" rx="5" fill="#D2C4FF" transform="rotate(-24 1530 783)"/>
+        <circle cx="1470" cy="656" r="10" fill="#9CE7CB"/>
+        <polygon points="1538,520 1558,560 1518,560" fill="#FFDD7A" transform="rotate(20 1538 540)"/>
+        <rect x="1476" y="402" width="16" height="30" rx="5" fill="#FFB8C9" transform="rotate(34 1484 417)"/>
+        <circle cx="1542" cy="292" r="9" fill="#8FD3FF"/>
+        <polygon points="1454,168 1472,204 1436,204" fill="#9CE7CB" transform="rotate(-22 1454 186)"/>
+        <rect x="1516" y="80" width="16" height="30" rx="5" fill="#FFDD7A" transform="rotate(18 1524 95)"/>
+        <circle cx="1396" cy="66" r="9" fill="#FFA6B8"/>
+        <rect x="420" y="74" width="16" height="30" rx="5" fill="#9CE7CB" transform="rotate(-32 428 89)"/>
+        <circle cx="582" cy="52" r="9" fill="#FFDD7A"/>
+        <polygon points="1010,56 1028,92 992,92" fill="#FFB8C9" transform="rotate(18 1010 74)"/>
+        <circle cx="1176" cy="86" r="9" fill="#8FD3FF"/>
+        <rect x="1290" y="60" width="16" height="30" rx="5" fill="#D2C4FF" transform="rotate(28 1298 75)"/>
+        <circle cx="34" cy="470" r="8" fill="#FFDD7A"/>
+        <circle cx="1566" cy="440" r="8" fill="#FFB8C9"/>
+      </g>
+    </svg>
+
+    <div class="chip pk-title">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+      다음은 누구 차례?
+    </div>
+    <div class="pk-tabs" id="pkTabs">
+      <button class="pk-tab on" data-pmode="one">한 명 뽑기</button>
+      <button class="pk-tab" data-pmode="group">모둠 뽑기</button>
+      <button class="pk-tab" data-pmode="pair">짝 뽑기</button>
+    </div>
+
+    <div class="pk-panel" data-ppanel="one">
+      <div class="pk-card">
+        <span class="pk-party">🎉</span>
+        <div class="pk-badge" id="pkNo">7</div>
+        <div class="pk-beon">번</div>
+        <div class="pk-name" id="pkName">박지우</div>
+      </div>
+      <div class="pk-btns">
+        <button class="bbtn again" id="pkAgain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>다시 뽑기</button>
+        <button class="bbtn skip" id="pkSkip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7.5" r="4"/><path d="M2 21v-1.5A5.5 5.5 0 0 1 7.5 14h3A5.5 5.5 0 0 1 16 19.5V21"/><path d="M17 10.5h5.5"/></svg>제외하고 뽑기</button>
+        <button class="bbtn ghost" id="pkReset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><polyline points="3,4 3,9.5 8.5,9.5"/></svg><span id="pkResetLabel">제외 초기화</span></button>
+      </div>
+      <div class="pk-excluded" id="pkExcluded" hidden></div>
+    </div>
+
+    <div class="pk-panel" data-ppanel="group" hidden>
+      <div class="pk-bar">
+        <span class="pk-lab">모둠 수</span>
+        <div class="pk-counts" id="pkCounts">
+          <button data-gc="2">2모둠</button><button data-gc="3">3모둠</button><button data-gc="4" class="on">4모둠</button><button data-gc="5">5모둠</button><button data-gc="6">6모둠</button>
+        </div>
+        <button class="bbtn again sm" id="pkGroupGo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>섞기</button>
+      </div>
+      <div class="pk-groups" id="pkGroups"></div>
+    </div>
+
+    <div class="pk-panel" data-ppanel="pair" hidden>
+      <div class="pk-bar">
+        <span class="pk-lab">짝 만들기</span>
+        <button class="bbtn again sm" id="pkPairGo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>짝 섞기</button>
+      </div>
+      <div class="pk-pairs" id="pkPairs"></div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 08 하교 시간 ═══════════ -->
+  <section class="screen scr-dismissal" id="scr-dismissal">
+    <div class="blob di-blob1"></div><div class="blob di-blob2"></div><div class="blob di-blob3"></div><div class="di-dots"></div>
+    <div class="di-topbar">
+      <div class="chip di-pill">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
+        하교 시간
+      </div>
+      <div class="di-rights">
+        <div class="chip di-notice">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5A2.5 2.5 0 0 1 5 3h5.5A2.5 2.5 0 0 1 13 5.5V21a2 2 0 0 0-2-2H5a2.5 2.5 0 0 1-2.5-2.5z"/><path d="M21.5 5.5A2.5 2.5 0 0 0 19 3h-5.5A2.5 2.5 0 0 0 11 5.5V21a2 2 0 0 1 2-2h4a2.5 2.5 0 0 0 2.5-2.5z"/></svg>
+          <span id="diTomorrow">내일 ‘국어’ 챙기기</span>
+        </div>
+        <div class="weather dis-weather is-empty" title="날씨·미세먼지"></div>
+        <div class="di-clock">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          <span id="diClock">14:30</span>
+        </div>
+      </div>
+    </div>
+    <div class="di-title">오늘도 수고했어요! <span class="hl">조심히 하교하세요</span></div>
+    <div class="di-grid" id="diGrid"></div>
+    <div class="di-checkbar" id="diChecks"></div>
+  </section>
+
+  <!-- ═══════════ 09 집중 신호등 (수동 3색) ═══════════ -->
+  <section class="screen scr-signal" id="scr-signal">
+    <div class="sun sg-sun"></div><div class="blob sg-blob1"></div><div class="blob sg-blob2"></div><div class="blob sg-blob3"></div>
+    <div class="sg-topbar">
+      <div class="chip sg-chip">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.6" width="11" height="18.8" rx="5.5"/><circle cx="12" cy="7.6" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="16.4" r="1.5" fill="currentColor" stroke="none"/></svg>
+        집중 신호등
+      </div>
+    </div>
+    <div class="sg-light">
+      <button class="bay g" data-lv="g" aria-label="자유롭게">
+        <div class="lampwrap"><div class="lamp"></div></div>
+        <div class="lab" id="sgLabG">자유롭게</div>
+      </button>
+      <button class="bay y" data-lv="y" aria-label="속닥속닥">
+        <div class="lampwrap"><div class="halo"></div><div class="hring"></div><div class="lamp"></div></div>
+        <div class="lab" id="sgLabY">속닥속닥</div>
+      </button>
+      <button class="bay r" data-lv="r" aria-label="조용히">
+        <div class="lampwrap"><div class="lamp"></div></div>
+        <div class="lab" id="sgLabR">조용히!</div>
+      </button>
+    </div>
+    <div class="sg-msg" id="sgMsg"></div>
+    <div class="sg-sel" id="sgSel">
+      <button data-lv="g"><span class="dot g"></span><span id="sgSelG">자유</span></button>
+      <button data-lv="y"><span class="dot y"></span><span id="sgSelY">속닥속닥</span></button>
+      <button data-lv="r"><span class="dot r"></span><span id="sgSelR">조용히</span></button>
+    </div>
+  </section>
+
+  <!-- ═══════════ 소음 측정 (마이크 · 5가지 시각 효과) ═══════════ -->
+  <section class="screen scr-noise" id="scr-noise">
+    <div class="blob nm-blob1"></div><div class="blob nm-blob2"></div><div class="blob nm-blob3"></div>
+    <div class="chip nm-chip">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+      소음 측정
+    </div>
+    <div class="nm-card" id="nmCard">
+      <div class="nm-stage" id="nmStage"></div>
+    </div>
+    <div class="nm-msg" id="nmMsg"></div>
+    <div class="nm-modes" id="nmModes">
+      <button class="nm-mode on" data-nmode="balloon">🎈 풍선 팡!</button>
+      <button class="nm-mode" data-nmode="cat">😴 잠든 고양이</button>
+      <button class="nm-mode" data-nmode="popcorn">🍿 팝콘 통통</button>
+      <button class="nm-mode" data-nmode="studio">🎛️ 스튜디오 오디오</button>
+      <button class="nm-mode" data-nmode="db">📊 dB 게이지</button>
+    </div>
+    <div class="nm-ctrls">
+      <button class="nm-on" id="nmToggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M6.8 6.8a8 8 0 1 0 10.4 0"/></svg><span id="nmToggleLabel">측정 시작</span></button>
+      <div class="nm-sens">
+        <span class="nm-sens-lb">민감도</span>
+        <input type="range" id="nmSens" min="0.4" max="2.2" step="0.05" value="1" aria-label="민감도">
+        <span class="nm-sens-val" id="nmSensVal">1.0</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 큰 화면 한 줄 공지 ═══════════ -->
+  <section class="screen scr-notice" id="scr-notice">
+    <div class="sun no-sun"></div><div class="blob no-blob1"></div><div class="blob no-blob2"></div>
+    <div class="chip no-chip">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5v3l4 .2 8 4.8V5.5l-8 4.8z"/><path d="M18.5 9a4.5 4.5 0 0 1 0 6M6.8 14.2l1.2 4.3h2.6"/></svg>
+      오늘의 공지
+    </div>
+    <div class="no-wrap">
+      <div class="no-text" id="noText"></div>
+    </div>
+    <button class="no-edit" id="noEdit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19.5 8.5a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>고치기</button>
+  </section>
+
+  <!-- ═══════════ 칠판 판서 ═══════════ -->
+  <section class="screen scr-chalk" id="scr-chalk">
+    <div class="chk-board" id="chkBoard">
+      <canvas id="chkCanvas"></canvas>
+      <div class="chk-texts" id="chkTexts"></div>
+      <div class="chk-grain"></div>
+      <div class="ledge" id="chkLedge">
+        <button class="tbtn on" data-color="w"><span class="nub w"></span>흰 분필</button>
+        <button class="tbtn" data-color="y"><span class="nub y"></span>노란 분필</button>
+        <button class="tbtn" data-color="p"><span class="nub p"></span>분홍 분필</button>
+        <button class="tbtn" data-color="b"><span class="nub b"></span>파란 분필</button>
+        <div class="tsep"></div>
+        <button class="tbtn" id="chkEraser" title="지우개">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="8" width="18.8" height="9" rx="4"/><path d="M2.6 12.5h18.8"/></svg>지우개
+        </button>
+        <div class="tsep"></div>
+        <div class="tbtn tthick" title="분필 굵기">
+          <span>굵기</span>
+          <input type="range" id="chkSize" min="2" max="12" step="1" value="5" aria-label="분필 굵기">
+          <span class="chk-dot" id="chkSizeDot"></span>
+        </div>
+        <div class="tsep"></div>
+        <button class="tbtn" id="chkTextTool" title="글씨 쓰기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>글씨
+        </button>
+        <div class="tsize">
+          <button class="tbtn trnd" id="chkFontDown" title="글씨 작게">A−</button>
+          <span class="tsize-val" id="chkFontVal">72</span>
+          <button class="tbtn trnd" id="chkFontUp" title="글씨 크게">A+</button>
+        </div>
+        <div class="tsep"></div>
+        <button class="tbtn" id="chkUndo" title="되돌리기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>되돌리기
+        </button>
+        <button class="tbtn" id="chkClear" title="전체 지우기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/></svg><span id="chkClearLabel">전체 지우기</span>
+        </button>
+        <div class="tsep"></div>
+        <button class="tbtn" id="chkClose" title="닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>닫기
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 기능 도크 ═══════════ -->
+  <nav class="dock" id="dock" aria-label="기능">
+    <button class="dbtn" data-go="timer"><span class="ic ic-timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/></svg></span>타이머</button>
+    <button class="dbtn" data-go="stopwatch"><span class="ic ic-stop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6M18.5 5.5l1.5 1.5"/></svg></span>스톱워치</button>
+    <button class="dbtn" data-go="cleaning"><span class="ic ic-clean"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 3l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1L3.5 10l5.1-1.9z"/><path d="M18.5 14.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg></span>청소</button>
+    <button class="dbtn" data-go="pick"><span class="ic ic-pick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></span>차례</button>
+    <button class="dbtn" data-go="signal"><span class="ic ic-sig"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.6" width="11" height="18.8" rx="5.5"/><circle cx="12" cy="7.6" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="16.4" r="1.5" fill="currentColor" stroke="none"/></svg></span>신호등</button>
+    <button class="dbtn" data-go="noise"><span class="ic ic-noise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></span>소음</button>
+    <button class="dbtn" data-go="chalk"><span class="ic ic-chalk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M7 21h10M8 11l3 2.5L16 8"/></svg></span>칠판</button>
+    <button class="dbtn" data-go="screens"><span class="ic ic-screens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></span>화면</button>
+    <div class="sep"></div>
+    <button class="dbtn" data-go="notice"><span class="ic ic-notice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5v3l4 .2 8 4.8V5.5l-8 4.8z"/><path d="M18.5 9a4.5 4.5 0 0 1 0 6"/></svg></span>공지</button>
+    <button class="dbtn icon-only" data-go="settings" title="설정" aria-label="설정"><span class="ic ic-set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></button>
+    <div class="sep"></div>
+    <button class="dbtn auto on" data-go="auto" id="dockAuto" title="자동 화면 전환"><span class="ic ic-auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9L21 9"/><path d="M21 4v5h-5"/><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3 15"/><path d="M3 20v-5h5"/></svg></span>자동</button>
+    <button class="dbtn off" data-go="class"><span class="ic ic-off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.8 6.8a8 8 0 1 0 10.4 0"/></svg></span>화면 끄기</button>
+  </nav>
+
+  <!-- 화면 고르기 (도크 '화면') -->
+  <div class="screenpop" id="screenPop" hidden>
+    <button data-scr="morning">🌅 아침</button>
+    <button data-scr="break">🔔 쉬는 시간</button>
+    <button data-scr="lunch">🍚 점심 시간</button>
+    <button data-scr="dismissal">🏫 하교 시간</button>
+    <button data-scr="class">🌙 수업 (까만 화면)</button>
+    <button data-scr="cleaning">✨ 청소 시간</button>
+    <button data-scr="timer">⏳ 타이머</button>
+    <button data-scr="stopwatch">⏱ 스톱워치</button>
+    <button data-scr="pick">🎤 다음은 누구 차례?</button>
+    <button data-scr="signal">🚦 집중 신호등</button>
+    <button data-scr="noise">🎙 소음 측정</button>
+    <button data-scr="chalk">🖍 칠판</button>
+    <button data-scr="notice">📣 한 줄 공지</button>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <!-- 설정 창 -->
+  <div id="settingsModal" class="modal" hidden></div>
+</div>
+
+<script type="module" src="js/app.js?v=100"></script>
+</body>
+</html>

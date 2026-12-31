@@ -1,0 +1,539 @@
+/* settings.js — 설정 창 (시각표 · 멘트 · 학생/하교 · TV 공개 파일 · 급식/날씨)
+   모든 편집은 초안(draft)에 쓰고 [저장]을 눌러야 반영된다. 저장은 localStorage 뿐이다. */
+import { $, $$, esc, deepClone, linesOf, hhmmToMin } from './util.js';
+import { S, applySettings, saveSettings } from './store.js';
+import { PHASES, PHASE_NAME, ZONE_SLOTS } from './defaults.js';
+import { fetchNeisMeal } from './meal.js';
+
+const TABS = [
+  { id: 'schedule', label: '시각표' },
+  { id: 'ment', label: '멘트' },
+  { id: 'roster', label: '학생 · 하교' },
+  { id: 'load', label: '불러오기' },
+  { id: 'mealwx', label: '급식 · 날씨' },
+];
+const TAB_TITLE = { schedule: '시각표 · 자동 전환', ment: '멘트 · 문구', roster: '학생 · 하교 구역', load: 'TV 공개 파일 불러오기', mealwx: '급식 · 날씨' };
+
+/* ───────── 문자열 ↔ 자료 변환 ───────── */
+export function studentsToText(list) {
+  return (list || []).map(s => `${s.no} ${s.name}`).join('\n');
+}
+export function parseStudentsText(text) {
+  const out = [];
+  linesOf(text, 60).forEach((line, i) => {
+    const m = /^(\d{1,3})[\s.\-:)]+(.+)$/.exec(line);
+    let no, name;
+    if (m) { no = Number(m[1]); name = m[2].trim(); }
+    else { no = i + 1; name = line.replace(/^\d{1,3}[\s.\-:)]+/, '').trim(); }
+    if (name) out.push({ no, name });
+  });
+  return out;
+}
+export function zoneMembersToText(members) {
+  return (members || []).map(m => (m.tags && m.tags.length ? `${m.name} (${m.tags.join(', ')})` : m.name)).join('\n');
+}
+export function parseZoneMembersText(text) {
+  return linesOf(text, 40).map(line => {
+    const m = /^(.*?)\s*[（(]([^)）]*)[)）]\s*$/.exec(line);
+    if (m) return { name: m[1].trim(), tags: m[2].split(/[,·\s]+/).map(s => s.trim()).filter(Boolean).slice(0, 4) };
+    return { name: line.trim(), tags: [] };
+  }).filter(m => m.name);
+}
+export function cleaningZonesToText(zones) {
+  return (zones || []).map(z => `${z.name} | ${(z.names || []).join(', ')}`).join('\n');
+}
+export function parseCleaningZonesText(text) {
+  return linesOf(text, 4).map(line => {
+    const parts = line.split('|');
+    const name = (parts[0] || '').trim();
+    const names = (parts[1] || '').split(/[,、]/).map(s => s.trim()).filter(Boolean).slice(0, 6);
+    return { name, names };
+  }).filter(z => z.name);
+}
+
+/* ───────── TV 공개 파일 정리 (4가지만 남긴다) ───────── */
+const DAY_ALIAS = { mon: 'mon', tue: 'tue', wed: 'wed', thu: 'thu', fri: 'fri', 월: 'mon', 화: 'tue', 수: 'wed', 목: 'thu', 금: 'fri' };
+export function normalizeTvPublic(input) {
+  let j = input;
+  if (typeof j === 'string') { try { j = JSON.parse(j); } catch (e) { return { ok: false, error: 'JSON을 읽을 수 없어요' }; } }
+  if (!j || typeof j !== 'object') return { ok: false, error: '빈 파일이에요' };
+  if (j.ok === false) return { ok: false, error: 'TV 공개 파일을 찾을 수 없어요' };
+  const p = (j.tv && typeof j.tv === 'object') ? j.tv : (j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j);
+  const kind = String(p.kind || j.kind || '');
+  const out = { ok: true, students: null, zones: null, timetable: null, tomorrowSubject: null, className: '', updatedAt: '' };
+
+  // 학생 (이름/번호)
+  const st = p.students;
+  if (Array.isArray(st)) {
+    out.students = [];
+    st.slice(0, 60).forEach((s, i) => {
+      if (typeof s === 'string') {
+        const m = /^(\d{1,3})[\s.\-:)]+(.+)$/.exec(s.trim());
+        if (m) out.students.push({ no: Number(m[1]), name: m[2].trim() });
+        else out.students.push({ no: i + 1, name: s.trim() });
+      } else if (s && typeof s === 'object') {
+        const name = String(s.name || s.nm || s.studentName || '').trim();
+        const no = Number(s.no != null ? s.no : (s.number != null ? s.number : (s.num != null ? s.num : i + 1)));
+        if (name) out.students.push({ no: isFinite(no) ? no : i + 1, name: name.slice(0, 20) });
+      }
+    });
+    out.students = out.students.filter(s => s.name);
+    if (!out.students.length) out.students = null;
+  }
+
+  // 시간표 (요일별 과목)
+  const tt = p.timetable || p.subjects;
+  if (tt && typeof tt === 'object' && !Array.isArray(tt)) {
+    out.timetable = {};
+    Object.keys(tt).forEach(k => {
+      const key = DAY_ALIAS[String(k).toLowerCase()] || DAY_ALIAS[String(k)];
+      if (!key) return;
+      const arr = Array.isArray(tt[k]) ? tt[k] : [];
+      out.timetable[key] = Array.from({ length: 6 }, (_, i) => String(arr[i] == null ? '' : arr[i]).trim().slice(0, 12));
+    });
+  }
+
+  // 내일 과목
+  let ts = p.tomorrowSubject != null ? p.tomorrowSubject : (p.tomorrow != null ? p.tomorrow : null);
+  if (ts == null && Array.isArray(p.tomorrowSubjects)) ts = p.tomorrowSubjects[0];
+  if (Array.isArray(ts)) ts = ts.find(Boolean);
+  if (ts != null && String(ts).trim()) out.tomorrowSubject = String(ts).trim().slice(0, 20);
+
+  // 하교 구역
+  const zn = p.dismissal || p.zones;
+  let list = null;
+  if (Array.isArray(zn)) list = zn;
+  else if (zn && typeof zn === 'object') {
+    list = Object.keys(zn).map(k => {
+      if (Array.isArray(zn[k])) return { id: k, members: zn[k] };
+      if (zn[k] && typeof zn[k] === 'object') return { id: k, ...zn[k] };
+      return null;
+    }).filter(Boolean);
+  }
+  if (list && list.length) {
+    const idByKo = { '정문': 'gate', '돌봄교실': 'care', '늘봄교실': 'neul', '방과후교실': 'after', '돌봄': 'care', '늘봄': 'neul', '방과후': 'after' };
+    out.zones = ZONE_SLOTS.map((slot, idx) => {
+      const hit = list.find((z, i) => {
+        const id = String(z.id || z.key || '').toLowerCase();
+        const nm = String(z.name || z.zone || z.title || '').trim();
+        return id === slot.id || nm === slot.name || idByKo[nm] === slot.id || (!z.id && !nm && i === idx);
+      });
+      if (!hit) return { id: slot.id, name: slot.name, emoji: slot.emoji, members: [] };
+      const members = [];
+      const raw = Array.isArray(hit.members) ? hit.members : (Array.isArray(hit.students) ? hit.students : (Array.isArray(hit.names) ? hit.names : []));
+      raw.slice(0, 40).forEach(m => {
+        if (typeof m === 'string') { if (m.trim()) members.push({ name: m.trim().slice(0, 20), tags: [] }); }
+        else if (m && typeof m === 'object') {
+          const name = String(m.name || m.nm || '').trim();
+          if (!name) return;
+          let tags = m.tags || m.subjects || m.afterSchool || [];
+          if (typeof tags === 'string') tags = tags.split(/[,·\s]+/);
+          tags = (Array.isArray(tags) ? tags : []).map(t => String(t).trim()).filter(Boolean).slice(0, 4);
+          members.push({ name: name.slice(0, 20), tags });
+        }
+      });
+      return {
+        id: slot.id,
+        name: String(hit.name || hit.zone || slot.name).trim().slice(0, 12) || slot.name,
+        emoji: String(hit.emoji || hit.icon || slot.emoji).slice(0, 4) || slot.emoji,
+        members,
+      };
+    });
+  }
+  out.className = String(p.className || p['class'] || '').trim().slice(0, 20);
+  out.updatedAt = String(p.updatedAt || j.updatedAt || '').slice(0, 32);
+  out.kind = kind;
+  const any = out.students || out.zones || out.timetable || out.tomorrowSubject;
+  if (!any) return { ok: false, error: 'TV 공개 파일 형식이 아니에요 (시간표·하교 구역·이름/번호·내일 과목이 없어요)' };
+  return out;
+}
+
+/* ───────── 설정 창 ───────── */
+export class SettingsUI {
+  constructor({ onSaved, onToast, onTvImported } = {}) {
+    this.root = $('#settingsModal');
+    this.onSaved = onSaved || (() => {});
+    this.onToast = onToast || (() => {});
+    this.onTvImported = onTvImported || (() => {});
+    this.draft = null;
+    this.tab = 'schedule';
+    this.statusMsg = { load: '', meal: '' };
+    this.root.addEventListener('input', e => this._onInput(e));
+    this.root.addEventListener('click', e => this._onClick(e));
+    this.root.addEventListener('change', e => this._onChange(e));
+  }
+
+  open(tab = 'schedule') {
+    this.draft = deepClone(S.settings);
+    this.tab = tab;
+    this.statusMsg = { load: '', meal: '' };
+    this.root.hidden = false;
+    this.render();
+  }
+  close() {
+    this.root.hidden = true;
+    this.draft = null;
+  }
+  isOpen() { return !this.root.hidden; }
+
+  render() {
+    if (!this.draft) return;
+    const tabs = TABS.map(t => `<button class="st-tab ${t.id === this.tab ? 'on' : ''}" data-tab="${t.id}">${t.label}</button>`).join('');
+    const body = this['_sec_' + this.tab]();
+    this.root.innerHTML = `
+      <div class="st-box">
+        <div class="st-side">
+          <div class="st-title">설정</div>
+          ${tabs}
+        </div>
+        <div class="st-main">
+          <div class="st-head"><h2>${TAB_TITLE[this.tab]}</h2></div>
+          <div class="st-body" id="stBody">${body}</div>
+          <div class="st-foot">
+            <span class="st-note" id="stNote"></span>
+            <button class="st-btn" data-act="cancel">닫기</button>
+            <button class="st-btn primary" data-act="save">저장</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  _sw(path) {
+    const on = !!this._get(path);
+    return `<button class="st-sw ${on ? 'on' : ''}" data-sw="${path}" aria-pressed="${on}"></button>`;
+  }
+  _get(path) { return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), this.draft); }
+  _set(path, val) {
+    const ks = path.split('.');
+    let o = this.draft;
+    for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = {}; o = o[ks[i]]; }
+    o[ks[ks.length - 1]] = val;
+  }
+
+  /* ───── 시각표 ───── */
+  _sec_schedule() {
+    const s = this.draft.schedule;
+    const days = [['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금']];
+    let grid = `<div class="st-grid7"><span class="hd">교시</span><span class="hd">시작</span><span class="hd">종료</span>${days.map(d => `<span class="hd">${d[1]}</span>`).join('')}</div>`;
+    for (let i = 0; i < 6; i++) {
+      grid += `<div class="st-grid7"><span class="pd">${i + 1}교시</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.periods.${i}.start" value="${esc(s.periods[i].start)}">
+        <input type="time" class="st-in st-time-in" data-p="schedule.periods.${i}.end" value="${esc(s.periods[i].end)}">
+        ${days.map(d => `<input class="st-in pr" data-p="schedule.timetable.${d[0]}.${i}" value="${esc(s.timetable[d[0]][i] || '')}" maxlength="8">`).join('')}
+      </div>`;
+    }
+    const order = (s.order || PHASES).map((ph, i) => `
+      <div class="st-ord-item" data-ph="${ph}">
+        <span class="nm">${i + 1}. ${PHASE_NAME[ph] || ph}</span>
+        <button data-ord="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="위로">▲</button>
+        <button data-ord="${i}" data-dir="1" ${i === (s.order || PHASES).length - 1 ? 'disabled' : ''} title="아래로">▼</button>
+      </div>`).join('');
+    return `
+      <div class="st-sec">자동 전환</div>
+      <div class="st-row"><span class="st-lab">자동 화면 전환</span>${this._sw('autoSwitch')}<span class="st-hint">시각표대로 화면이 저절로 바뀌어요</span></div>
+      <div class="st-row"><span class="st-lab">자동 종소리</span>${this._sw('chime')}<button class="st-btn small" data-act="test-chime">🔔 들어 보기</button></div>
+
+      <div class="st-sec">등교 · 교시 시각 (24시간제)</div>
+      <div class="st-row"><span class="st-lab">등교 (아침 화면 시작)</span><input type="time" class="st-in st-time-in" data-p="schedule.dayStart" value="${esc(s.dayStart)}"></div>
+      ${grid}
+
+      <div class="st-sec">점심 · 청소 · 하교</div>
+      <div class="st-row"><span class="st-lab">점심 시간</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.lunch.start" value="${esc(s.lunch.start)}"><span class="st-hint">~</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.lunch.end" value="${esc(s.lunch.end)}">
+        <span class="st-hint">종료 시각이 ‘식사 정리까지’의 처음 남은 시간이에요</span>
+      </div>
+      <div class="st-row"><span class="st-lab">청소 시간</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.cleaning.start" value="${esc(s.cleaning.start)}"><span class="st-hint">~</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.cleaning.end" value="${esc(s.cleaning.end)}">
+        <span class="st-hint">비워 두면 자동 전환에 넣지 않아요</span>
+      </div>
+      <div class="st-row"><span class="st-lab">하교 시간</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.dismissal.start" value="${esc(s.dismissal.start)}"><span class="st-hint">~</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.dismissal.end" value="${esc(s.dismissal.end)}">
+      </div>
+      <div class="st-row"><span class="st-lab">내일 챙길 과목</span><input class="st-in grow" data-p="schedule.tomorrowSubject" value="${esc(s.tomorrowSubject || '')}" placeholder="비우면 내일 1교시 과목"></div>
+
+      <div class="st-sec">자동 전환 순서</div>
+      <div class="st-ord">${order}</div>
+      <div class="st-hint">시간이 겹치면 위에 있는 화면이 먼저 보여요. ▲▼로 순서를 바꿀 수 있어요.</div>`;
+  }
+
+  /* ───── 멘트 ───── */
+  _sec_ment() {
+    const d = this.draft;
+    const sig = d.signal;
+    const sigRow = (i, em, nm) => `
+      <div class="st-row"><span class="st-lab wide">${em} ${nm}</span>
+        <input class="st-in" style="width:220px" data-p="signal.labels.${i}" value="${esc(sig.labels[i] || '')}">
+        <input class="st-in grow" data-p="signal.msgs.${i}" value="${esc(sig.msgs[i] || '')}">
+      </div>`;
+    return `
+      <div class="st-sec">아침 화면</div>
+      <div class="st-row"><span class="st-lab">아침 제목</span><input class="st-in grow" data-p="morning.headline" value="${esc(d.morning.headline)}"></div>
+      <div class="st-row" style="align-items:flex-start"><span class="st-lab">아침 할 일</span>
+        <textarea class="st-in grow" data-p="morning.tasks" data-type="lines" data-max="4" style="min-height:150px">${esc(d.morning.tasks.join('\n'))}</textarea>
+      </div>
+      <div class="st-hint">한 줄에 하나씩 · 최대 4개 (첫 단어는 파란색으로 강조돼요)</div>
+
+      <div class="st-sec">쉬는 시간</div>
+      <div class="st-row"><span class="st-lab">첫 줄</span><input class="st-in grow" data-p="breakTime.line1" value="${esc(d.breakTime.line1)}"></div>
+      <div class="st-row"><span class="st-lab">둘째 줄</span><input class="st-in grow" data-p="breakTime.line2" value="${esc(d.breakTime.line2)}"></div>
+      <div class="st-hint">{과목} 자리에 다음 교시 과목이 노란색으로 들어가요.</div>
+
+      <div class="st-sec">집중 신호등 문구 <span class="st-hint">— [대괄호] 안은 노란색으로 강조</span></div>
+      ${sigRow(0, '🟢', '자유')}
+      ${sigRow(1, '🟡', '속닥속닥')}
+      ${sigRow(2, '🔴', '조용히')}
+
+      <div class="st-sec">청소 시간</div>
+      <div class="st-two">
+        <div><div class="st-hint" style="margin-bottom:4px">청소 순서 (한 줄에 하나 · 최대 4)</div>
+          <textarea class="st-in" data-p="cleaning.steps" data-type="lines" data-max="4">${esc(d.cleaning.steps.join('\n'))}</textarea></div>
+        <div><div class="st-hint" style="margin-bottom:4px">구역별 담당 (한 줄에 ‘구역 | 이름, 이름’)</div>
+          <textarea class="st-in" data-p="cleaning.zones" data-type="cleanzones">${esc(cleaningZonesToText(d.cleaning.zones))}</textarea></div>
+      </div>
+
+      <div class="st-sec">하교 시간</div>
+      <div class="st-row" style="align-items:flex-start"><span class="st-lab">하교 전 체크</span>
+        <textarea class="st-in grow" data-p="dismissal.checks" data-type="lines" data-max="3" style="min-height:120px">${esc(d.dismissal.checks.join('\n'))}</textarea>
+      </div>
+      <div class="st-hint">한 줄에 하나씩 · 최대 3개</div>
+
+      <div class="st-sec">한 줄 공지</div>
+      <div class="st-row"><span class="st-lab">공지 문구</span><input class="st-in grow" data-p="notice" value="${esc(d.notice || '')}" placeholder="예: 내일 체육복 챙기기!"></div>`;
+  }
+
+  /* ───── 학생·하교 ───── */
+  _sec_roster() {
+    const d = this.draft;
+    const zones = d.zones.map((z, i) => `
+      <div class="st-zone" data-zi="${i}">
+        <div class="zh">
+          <input class="st-in em" data-p="zones.${i}.emoji" value="${esc(z.emoji)}" maxlength="4" aria-label="구역 아이콘">
+          <input class="st-in" style="width:240px" data-p="zones.${i}.name" value="${esc(z.name)}" maxlength="12">
+          <span class="st-hint">${z.members.length}명 · ‘이름 (과목, 과목)’ 형식으로 과목 태그</span>
+        </div>
+        <textarea class="st-in" data-p="zones.${i}.members" data-type="zonemembers">${esc(zoneMembersToText(z.members))}</textarea>
+      </div>`).join('');
+    return `
+      <div class="st-two">
+        <div>
+          <div class="st-sec">학생 목록 (번호 이름 · 한 줄에 하나)</div>
+          <textarea class="st-in" data-p="students" data-type="students" style="min-height:330px">${esc(studentsToText(d.students))}</textarea>
+          <div class="st-hint">뽑기와 하교 화면에 쓰여요. 실제 반 학생 이름은 TV 공개 파일로 불러오는 걸 권해요.</div>
+        </div>
+        <div>
+          <div class="st-sec">하교 구역 (정문 · 돌봄 · 늘봄 · 방과후)</div>
+          ${zones}
+        </div>
+      </div>`;
+  }
+
+  /* ───── 불러오기 ───── */
+  _sec_load() {
+    const tv = this.draft.tv || {};
+    const has = tv.updatedAt || (this.draft.zones.some(z => z.members.length));
+    const st = this.statusMsg.load;
+    return `
+      <div class="st-sec">TV 공개 파일 <span class="st-hint">— 시간표 · 하교 구역 · 이름/번호 · 내일 과목 4가지만 담긴 파일</span></div>
+      <div class="st-status info" id="tvStatus">${tv.updatedAt
+        ? `지금 불러온 파일: ${esc(tv.className || '우리 반')} · ${esc(tv.updatedAt)}`
+        : (has ? '기본 가상 예시 자료를 쓰고 있어요.' : '아직 불러온 파일이 없어요.')}</div>
+      ${st ? `<div class="st-status ${st.ok ? '' : 'bad'}" id="tvResult">${esc(st.msg)}</div>` : '<div class="st-status" id="tvResult" hidden></div>'}
+
+      <div class="st-row">
+        <span class="st-lab">파일로 불러오기</span>
+        <button class="st-btn small" data-act="tv-file">📄 JSON 파일 고르기</button>
+        <input type="file" class="st-file" id="tvFile" accept=".json,application/json,text/plain">
+        <span class="st-hint">이 기기 안의 파일만 열고 아무 곳에도 보내지 않아요</span>
+      </div>
+
+      <div class="st-sec">붙여넣기</div>
+      <textarea class="st-in" id="tvPaste" placeholder="TV 공개 파일의 JSON 내용을 그대로 붙여넣으세요" style="min-height:120px"></textarea>
+      <div class="st-row"><button class="st-btn small" data-act="tv-paste">붙여넣은 내용 불러오기</button></div>
+
+      <div class="st-sec">TV 전용 주소로 가져오기 (선택)</div>
+      <div class="st-row">
+        <span class="st-lab">TV 전용 주소</span>
+        <input class="st-in grow" id="tvUrl" data-p="tv.url" value="${esc(tv.url || '')}" placeholder="Apps Script 웹 앱 주소 (…/exec)">
+      </div>
+      <div class="st-row">
+        <span class="st-lab">코드</span>
+        <input class="st-in" id="tvCode" type="password" autocomplete="off" placeholder="TV 코드" style="width:200px">
+        <button class="st-btn small" data-act="tv-fetch">가져오기</button>
+        <span class="st-hint">Apps Script v5 스니펫의 action=tv 읽기 전용 주소</span>
+      </div>
+      <div class="st-hint" style="margin-top:10px">시간표·하교 구역·이름/번호·내일 과목만 반영해요. 학급일지의 다른 자료(연락처·상담·출결 등)는 읽지 않아요.</div>`;
+  }
+
+  /* ───── 급식·날씨 ───── */
+  _sec_mealwx() {
+    const d = this.draft;
+    const m = d.meal, w = d.weather;
+    const st = this.statusMsg.meal;
+    return `
+      <div class="st-sec">급식 (NEIS)</div>
+      <div class="st-row">
+        <span class="st-lab">교육청 코드</span><input class="st-in" data-p="meal.officeCode" value="${esc(m.officeCode)}" placeholder="예: B10" style="width:180px">
+        <span class="st-lab" style="min-width:120px">학교 코드</span><input class="st-in" data-p="meal.schoolCode" value="${esc(m.schoolCode)}" placeholder="예: 2106351" style="width:200px">
+      </div>
+      <div class="st-row">
+        <span class="st-lab">인증키 (선택)</span><input class="st-in grow" type="password" autocomplete="off" data-p="meal.key" value="${esc(m.key)}" placeholder="비워도 되면 그대로 두세요">
+        <button class="st-btn small" data-act="meal-fetch">오늘 급식 불러오기</button>
+      </div>
+      ${st ? `<div class="st-status ${st.ok ? '' : 'bad'}" id="mealResult">${esc(st.msg)}</div>` : ''}
+      <div class="st-row" style="align-items:flex-start"><span class="st-lab">수동 메뉴</span>
+        <textarea class="st-in grow" data-p="meal.manual" data-type="lines" data-max="7" style="min-height:190px">${esc((m.manual || []).join('\n'))}</textarea>
+      </div>
+      <div class="st-hint">한 줄에 하나씩 · 최대 7개. 학교 코드를 넣으면 NEIS 오늘의 중식을 먼저 불러오고, 실패하면 이 수동 메뉴를 보여 줘요.</div>
+
+      <div class="st-sec">날씨 · 미세먼지 배지</div>
+      <div class="st-row"><span class="st-lab">배지 보이기</span>${this._sw('weather.show')}</div>
+      <div class="st-row"><span class="st-lab">동네 코드</span><input class="st-in" data-p="weather.code" value="${esc(w.code)}" style="width:200px"><span class="st-hint">예: 09230105 (답십리1동)</span></div>
+      <div class="st-row"><span class="st-lab">중계 주소</span><input class="st-in grow" data-p="weather.url" value="${esc(w.url)}" placeholder="비우면 배지를 숨겨요"><button class="st-btn small" data-act="wx-refresh">지금 새로고침</button></div>
+      <div class="st-hint">같은 주소가 NEIS 급식 중계에도 쓰여요. 배지는 실패하면 조용히 숨겨져요.</div>`;
+  }
+
+  /* ───── 입력·클릭 처리 ───── */
+  _onInput(e) {
+    const el = e.target;
+    if (!el || !this.draft) return;
+    if (el.dataset && el.dataset.p) {
+      const type = el.dataset.type;
+      let v = el.value;
+      if (type === 'lines') v = linesOf(v, Number(el.dataset.max) || 20);
+      else if (type === 'students') v = parseStudentsText(v);
+      else if (type === 'zonemembers') { const zi = Number(el.closest('.st-zone').dataset.zi); this.draft.zones[zi].members = parseZoneMembersText(v); return; }
+      else if (type === 'cleanzones') v = parseCleaningZonesText(v);
+      this._set(el.dataset.p, v);
+    }
+  }
+
+  _onChange(e) {
+    const el = e.target;
+    if (!el) return;
+    if (el.id === 'tvFile' && el.files && el.files[0]) {
+      const f = el.files[0];
+      const rd = new FileReader();
+      rd.onload = () => { this._applyTvText(String(rd.result || ''), f.name); el.value = ''; };
+      rd.onerror = () => { this.statusMsg.load = { ok: false, msg: '파일을 읽지 못했어요' }; this.render(); };
+      rd.readAsText(f);
+    }
+  }
+
+  async _onClick(e) {
+    const el = e.target.closest('button');
+    if (!el || !this.draft) return;
+    if (el.dataset.tab) { this.tab = el.dataset.tab; this.render(); return; }
+    if (el.dataset.sw) {
+      const path = el.dataset.sw;
+      const next = !this._get(path);
+      this._set(path, next);
+      el.classList.toggle('on', next);
+      el.setAttribute('aria-pressed', next ? 'true' : 'false');
+      return;
+    }
+    if (el.dataset.ord != null) {
+      const i = Number(el.dataset.ord), dir = Number(el.dataset.dir);
+      const arr = this.draft.schedule.order;
+      const j = i + dir;
+      if (j < 0 || j >= arr.length) return;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+      this.render();
+      return;
+    }
+    const act = el.dataset.act;
+    if (act === 'cancel') { this.close(); return; }
+    if (act === 'save') { this._save(); return; }
+    if (act === 'test-chime') { this.onToast('__chime__'); return; }
+    if (act === 'tv-file') { const f = $('#tvFile'); if (f) f.click(); return; }
+    if (act === 'tv-paste') {
+      const t = $('#tvPaste');
+      this._applyTvText(t ? t.value : '', '붙여넣은 내용');
+      return;
+    }
+    if (act === 'tv-fetch') { await this._fetchTv(); return; }
+    if (act === 'meal-fetch') { await this._fetchMealStatus(); return; }
+    if (act === 'wx-refresh') { this.onToast('__weather__'); return; }
+  }
+
+  _applyTvText(text, srcName) {
+    const r = normalizeTvPublic(text);
+    if (!r.ok) { this.statusMsg.load = { ok: false, msg: r.error || '불러오지 못했어요' }; this.render(); return false; }
+    this._applyTv(r, srcName);
+    return true;
+  }
+
+  _applyTv(r, srcName) {
+    const parts = [];
+    if (r.timetable) { Object.keys(r.timetable).forEach(k => { this.draft.schedule.timetable[k] = r.timetable[k]; }); parts.push('시간표'); }
+    if (r.tomorrowSubject) { this.draft.schedule.tomorrowSubject = r.tomorrowSubject; parts.push('내일 과목'); }
+    if (r.students) { this.draft.students = r.students; parts.push(`학생 ${r.students.length}명`); }
+    if (r.zones) { this.draft.zones = r.zones; parts.push('하교 구역'); }
+    this.draft.tv = { ...(this.draft.tv || {}), className: r.className || '', updatedAt: r.updatedAt || new Date().toISOString().slice(0, 16).replace('T', ' ') };
+    this.onTvImported(this.draft.tv);
+    this.statusMsg.load = { ok: true, msg: `불러왔어요 (${srcName || 'TV 공개 파일'}) — ${parts.join(' · ')}. [저장]을 누르면 반영돼요.` };
+    this.render();
+  }
+
+  async _fetchTv() {
+    const urlEl = $('#tvUrl'), codeEl = $('#tvCode');
+    const url = (urlEl ? urlEl.value : '').trim();
+    const code = (codeEl ? codeEl.value : '').trim();
+    this.draft.tv.url = url;
+    if (!url) { this.statusMsg.load = { ok: false, msg: 'TV 전용 주소를 넣어 주세요' }; this.render(); return; }
+    let u;
+    try { u = new URL(url); } catch (e) { this.statusMsg.load = { ok: false, msg: '주소 형식이 올바르지 않아요' }; this.render(); return; }
+    if (!u.searchParams.get('action')) u.searchParams.set('action', 'tv');
+    if (code) u.searchParams.set('code', code);
+    this.statusMsg.load = { ok: true, msg: '가져오는 중…' };
+    this.render();
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 12000);
+      const res = await fetch(u.toString(), { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      this.statusMsg.load = '';
+      this._applyTvText(j, 'TV 전용 주소');
+    } catch (e) {
+      this.statusMsg.load = { ok: false, msg: '가져오지 못했어요 — 주소와 코드를 확인해 주세요' };
+      this.render();
+    }
+  }
+
+  async _fetchMealStatus() {
+    const tmp = deepClone(this.draft);
+    this.statusMsg.meal = { ok: true, msg: '오늘 급식 불러오는 중…' };
+    this.render();
+    if (!tmp.meal.officeCode || !tmp.meal.schoolCode) {
+      this.statusMsg.meal = { ok: false, msg: '교육청 코드와 학교 코드를 먼저 넣어 주세요' };
+      this.render();
+      return;
+    }
+    const today = new Date();
+    const iso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+    const r = await fetchNeisMeal(tmp, iso);
+    if (r.ok) this.statusMsg.meal = { ok: true, msg: `오늘 급식: ${r.dishes.join(' · ')}` };
+    else this.statusMsg.meal = { ok: false, msg: '오늘 급식을 불러오지 못했어요 — 수동 메뉴를 보여 줄게요' };
+    this.render();
+  }
+
+  _save() {
+    const d = deepClone(this.draft);
+    // 시간 검증: 시작이 종료보다 늦으면 경고만 (저장은 그대로)
+    const bad = [];
+    const chk = (a, b, name) => { const ma = hhmmToMin(a), mb = hhmmToMin(b); if (isFinite(ma) && isFinite(mb) && ma >= mb) bad.push(name); };
+    chk(d.schedule.dayStart, d.schedule.periods[0].start, '등교~1교시');
+    d.schedule.periods.forEach((p, i) => chk(p.start, p.end, `${i + 1}교시`));
+    chk(d.schedule.lunch.start, d.schedule.lunch.end, '점심');
+    if (d.schedule.cleaning.start || d.schedule.cleaning.end) chk(d.schedule.cleaning.start, d.schedule.cleaning.end, '청소');
+    chk(d.schedule.dismissal.start, d.schedule.dismissal.end, '하교');
+    applySettings(d, 'settings-saved');
+    saveSettings();
+    this.close();
+    this.onSaved(bad);
+  }
+}

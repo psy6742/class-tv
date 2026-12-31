@@ -1,0 +1,187 @@
+/* defaults.js — 기본 설정값과 가상 예시 자료 (실제 학생·학교 정보 아님) */
+import { deepClone } from './util.js';
+
+export const APP_VERSION = '1.0.0';
+export const STORAGE_KEY = 'class-tv:v1';
+
+/* 등원 대시보드·학급일지와 같은 날씨·미세먼지 중계 Worker (같은 사용자의 공개 Worker).
+   설정에서 다른 주소로 바꾸거나 비울 수 있다. */
+export const DEFAULT_WEATHER_PROXY = 'https://twilight-salad-4306.psy6742.workers.dev';
+export const DEFAULT_WEATHER_CODE = '09230105';   // 답십리1동 (설정에서 변경)
+export const NEIS_DIRECT = 'https://open.neis.go.kr/hub';
+
+export const ZONE_SLOTS = [
+  { id: 'gate', name: '정문', emoji: '🚪', cls: 'c1' },
+  { id: 'care', name: '돌봄교실', emoji: '🏠', cls: 'c2' },
+  { id: 'neul', name: '늘봄교실', emoji: '🌱', cls: 'c3' },
+  { id: 'after', name: '방과후교실', emoji: '🎨', cls: 'c4' },
+];
+
+export const PHASES = ['morning', 'class', 'break', 'lunch', 'cleaning', 'dismissal'];
+export const PHASE_NAME = {
+  morning: '아침 (등교)',
+  'class': '수업 (까만 화면)',
+  break: '쉬는 시간',
+  lunch: '점심 시간',
+  cleaning: '청소 시간',
+  dismissal: '하교 시간',
+};
+
+/* 가상 예시 학생 20명 */
+export const SAMPLE_STUDENTS = [
+  { no: 1, name: '김민수' }, { no: 2, name: '이서준' }, { no: 3, name: '박지우' }, { no: 4, name: '최하윤' },
+  { no: 5, name: '정우찬' }, { no: 6, name: '한지민' }, { no: 7, name: '오은우' }, { no: 8, name: '서지호' },
+  { no: 9, name: '강서현' }, { no: 10, name: '윤도현' }, { no: 11, name: '조하은' }, { no: 12, name: '송유진' },
+  { no: 13, name: '임채원' }, { no: 14, name: '한지호' }, { no: 15, name: '신예린' }, { no: 16, name: '김도윤' },
+  { no: 17, name: '이하은' }, { no: 18, name: '박서준' }, { no: 19, name: '최지민' }, { no: 20, name: '정예은' },
+];
+
+/* 가상 예시 하교 구역 */
+export const SAMPLE_ZONES = [
+  { id: 'gate', name: '정문', emoji: '🚪', members: [
+    { name: '김민수', tags: [] }, { name: '이서준', tags: [] }, { name: '박지우', tags: [] },
+    { name: '최하윤', tags: [] }, { name: '정우찬', tags: [] }, { name: '한지민', tags: [] },
+    { name: '오은우', tags: [] }, { name: '서지호', tags: [] }, { name: '김도윤', tags: [] },
+  ] },
+  { id: 'care', name: '돌봄교실', emoji: '🏠', members: [
+    { name: '강서현', tags: [] }, { name: '윤도현', tags: [] }, { name: '조하은', tags: [] }, { name: '이하은', tags: [] },
+  ] },
+  { id: 'neul', name: '늘봄교실', emoji: '🌱', members: [
+    { name: '송유진', tags: [] }, { name: '임채원', tags: [] }, { name: '박서준', tags: [] },
+  ] },
+  { id: 'after', name: '방과후교실', emoji: '🎨', members: [
+    { name: '한지호', tags: ['영어A', '미술'] }, { name: '신예린', tags: ['영어A'] },
+    { name: '최지민', tags: ['미술'] }, { name: '정예은', tags: ['컴퓨터'] },
+  ] },
+];
+
+const P_ = (start, end) => ({ start, end });
+
+export function defaultSettings() {
+  return {
+    autoSwitch: true,
+    chime: true,
+    schedule: {
+      dayStart: '08:00',
+      periods: [P_('09:00', '09:40'), P_('09:50', '10:30'), P_('10:40', '11:20'), P_('11:30', '12:10'), P_('13:00', '13:40'), P_('13:50', '14:30')],
+      lunch: P_('12:10', '13:00'),
+      cleaning: P_('', ''),
+      dismissal: P_('14:30', '16:30'),
+      timetable: {
+        mon: ['국어', '수학', '체육', '과학', '사회', '음악'],
+        tue: ['수학', '국어', '영어', '미술', '미술', '창체'],
+        wed: ['국어', '사회', '수학', '과학', '체육', '도덕'],
+        thu: ['수학', '영어', '국어', '과학', '사회', '음악'],
+        fri: ['국어', '수학', '체육', '미술', '음악', '창체'],
+      },
+      tomorrowSubject: '',
+      order: PHASES.slice(),
+    },
+    morning: {
+      headline: '아침 할 일 하세요',
+      tasks: ['가방 정리', '알림장 확인', '독서'],
+    },
+    breakTime: {
+      line1: '화장실 다녀오고',
+      line2: '‘{과목}’ 교과서 준비하세요',
+    },
+    signal: {
+      labels: ['자유롭게', '속닥속닥', '조용히!'],
+      msgs: ['친구와 [자유롭게] 이야기해요', '옆 친구랑 [작은 목소리로] 이야기해요', '모두 [조용히] 집중해요'],
+      level: 'y',
+    },
+    cleaning: {
+      steps: ['책상 위 정리', '쓸기', '닦기', '줄 맞추기'],
+      zones: [
+        { name: '칠판 · 교탁', names: ['김민수', '이서준'] },
+        { name: '앞줄 바닥', names: ['박지우', '최하윤'] },
+        { name: '창가 · 사물함', names: ['정우찬', '한지민'] },
+        { name: '뒤쪽 바닥', names: ['오은우', '서지호'] },
+      ],
+      volume: 70,
+    },
+    dismissal: {
+      checks: ['책상 속 비우기', '의자 넣기', '알림장·물병 챙기기'],
+    },
+    notice: '내일 체육복 챙기기!',
+    students: SAMPLE_STUDENTS.slice(),
+    zones: deepClone(SAMPLE_ZONES),
+    meal: {
+      officeCode: '',
+      schoolCode: '',
+      key: '',
+      manual: ['현미밥', '콩나물국', '돼지고기불고기', '두부조림', '배추김치', '귤'],
+    },
+    weather: {
+      show: true,
+      url: DEFAULT_WEATHER_PROXY,
+      code: DEFAULT_WEATHER_CODE,
+    },
+    noise: {
+      mode: 'balloon',
+      sens: 1,
+    },
+    tv: {
+      url: '',
+      updatedAt: '',
+      className: '',
+    },
+  };
+}
+
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+function mergeInto(dst, src) {
+  if (!isObj(src)) return dst;
+  Object.keys(src).forEach(k => {
+    const v = src[k];
+    if (isObj(v) && isObj(dst[k])) mergeInto(dst[k], v);
+    else if (Array.isArray(v)) dst[k] = deepClone(v);
+    else if (v !== undefined) dst[k] = v;
+  });
+  return dst;
+}
+
+/** 저장된 설정을 기본값 위에 얹고 빠진 항목을 채운다 */
+export function normalizeSettings(raw) {
+  const d = defaultSettings();
+  if (!isObj(raw)) return d;
+  mergeInto(d, raw);
+  // 배열 길이 보정
+  if (!Array.isArray(d.schedule.periods) || d.schedule.periods.length !== 6) {
+    const p = Array.isArray(d.schedule.periods) ? d.schedule.periods : [];
+    d.schedule.periods = Array.from({ length: 6 }, (_, i) => ({ start: (p[i] && p[i].start) || '', end: (p[i] && p[i].end) || '' }));
+  }
+  for (const k of ['mon', 'tue', 'wed', 'thu', 'fri']) {
+    if (!Array.isArray(d.schedule.timetable[k])) d.schedule.timetable[k] = ['', '', '', '', '', ''];
+    while (d.schedule.timetable[k].length < 6) d.schedule.timetable[k].push('');
+    d.schedule.timetable[k] = d.schedule.timetable[k].slice(0, 6);
+  }
+  if (!Array.isArray(d.schedule.order) || !d.schedule.order.length) d.schedule.order = PHASES.slice();
+  d.schedule.order = PHASES.filter(p => d.schedule.order.includes(p));
+  if (!Array.isArray(d.morning.tasks)) d.morning.tasks = [];
+  d.morning.tasks = d.morning.tasks.slice(0, 4);
+  if (!Array.isArray(d.signal.labels) || d.signal.labels.length !== 3) d.signal.labels = ['자유롭게', '속닥속닥', '조용히!'];
+  if (!Array.isArray(d.signal.msgs) || d.signal.msgs.length !== 3) d.signal.msgs = ['친구와 [자유롭게] 이야기해요', '옆 친구랑 [작은 목소리로] 이야기해요', '모두 [조용히] 집중해요'];
+  if (!['g', 'y', 'r'].includes(d.signal.level)) d.signal.level = 'y';
+  if (!Array.isArray(d.students)) d.students = SAMPLE_STUDENTS.slice();
+  if (!Array.isArray(d.zones)) d.zones = deepClone(SAMPLE_ZONES);
+  d.zones = d.zones.slice(0, 4).map((z, i) => ({
+    id: z.id || ZONE_SLOTS[i].id,
+    name: z.name || ZONE_SLOTS[i].name,
+    emoji: z.emoji || ZONE_SLOTS[i].emoji,
+    members: Array.isArray(z.members) ? z.members.map(m => typeof m === 'string' ? { name: m, tags: [] } : { name: String(m.name || ''), tags: Array.isArray(m.tags) ? m.tags.slice(0, 4) : [] }).filter(m => m.name) : [],
+  }));
+  while (d.zones.length < 4) d.zones.push({ ...ZONE_SLOTS[d.zones.length], members: [] });
+  if (!Array.isArray(d.cleaning.steps)) d.cleaning.steps = [];
+  d.cleaning.steps = d.cleaning.steps.slice(0, 4);
+  if (!Array.isArray(d.cleaning.zones)) d.cleaning.zones = [];
+  d.cleaning.zones = d.cleaning.zones.slice(0, 4).map(z => ({ name: String(z.name || ''), names: Array.isArray(z.names) ? z.names.slice(0, 6) : [] }));
+  if (!Array.isArray(d.dismissal.checks)) d.dismissal.checks = [];
+  d.dismissal.checks = d.dismissal.checks.slice(0, 3);
+  if (!Array.isArray(d.meal.manual)) d.meal.manual = [];
+  if (!['balloon', 'cat', 'db'].includes(d.noise.mode)) d.noise.mode = 'balloon';
+  d.noise.sens = Math.max(0.4, Math.min(2.2, Number(d.noise.sens) || 1));
+  d.cleaning.volume = Math.max(0, Math.min(100, Number(d.cleaning.volume)));
+  if (d.cleaning.volume == null || isNaN(d.cleaning.volume)) d.cleaning.volume = 70;
+  return d;
+}
