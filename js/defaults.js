@@ -1,7 +1,7 @@
 /* defaults.js — 기본 설정값과 가상 예시 자료 (실제 학생·학교 정보 아님) */
 import { deepClone } from './util.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 export const STORAGE_KEY = 'class-tv:v1';
 
 /* 등원 대시보드·학급일지와 같은 날씨·미세먼지 중계 Worker (같은 사용자의 공개 Worker).
@@ -39,14 +39,23 @@ export const PHASE_NAME = {
   dismissal: '하교 시간',
 };
 
-/* 가상 예시 학생 20명 */
+/* 가상 예시 학생 20명 (남 10 · 여 10) */
 export const SAMPLE_STUDENTS = [
-  { no: 1, name: '김민수' }, { no: 2, name: '이서준' }, { no: 3, name: '박지우' }, { no: 4, name: '최하윤' },
-  { no: 5, name: '정우찬' }, { no: 6, name: '한지민' }, { no: 7, name: '오은우' }, { no: 8, name: '서지호' },
-  { no: 9, name: '강서현' }, { no: 10, name: '윤도현' }, { no: 11, name: '조하은' }, { no: 12, name: '송유진' },
-  { no: 13, name: '임채원' }, { no: 14, name: '한지호' }, { no: 15, name: '신예린' }, { no: 16, name: '김도윤' },
-  { no: 17, name: '이하은' }, { no: 18, name: '박서준' }, { no: 19, name: '최지민' }, { no: 20, name: '정예은' },
+  { no: 1, name: '김민수', gender: 'm' }, { no: 2, name: '이서준', gender: 'm' }, { no: 3, name: '박지우', gender: 'f' }, { no: 4, name: '최하윤', gender: 'f' },
+  { no: 5, name: '정우찬', gender: 'm' }, { no: 6, name: '한지민', gender: 'f' }, { no: 7, name: '오은우', gender: 'm' }, { no: 8, name: '서지호', gender: 'm' },
+  { no: 9, name: '강서현', gender: 'f' }, { no: 10, name: '윤도현', gender: 'm' }, { no: 11, name: '조하은', gender: 'f' }, { no: 12, name: '송유진', gender: 'm' },
+  { no: 13, name: '임채원', gender: 'f' }, { no: 14, name: '한지호', gender: 'm' }, { no: 15, name: '신예린', gender: 'f' }, { no: 16, name: '김도윤', gender: 'm' },
+  { no: 17, name: '이하은', gender: 'f' }, { no: 18, name: '박서준', gender: 'm' }, { no: 19, name: '최지민', gender: 'f' }, { no: 20, name: '정예은', gender: 'f' },
 ];
+
+/** 성별 표기 정리 — '남'·'여'·'남자'·'여자'·m/f → 'm' | 'f' (모르면 '') */
+export function normGender(v) {
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  if (!s) return '';
+  if (['남', '남자', 'm', 'male', 'boy', '♂'].includes(s)) return 'm';
+  if (['여', '여자', 'f', 'female', 'girl', '♀'].includes(s)) return 'f';
+  return '';
+}
 
 /* 가상 예시 하교 구역 */
 export const SAMPLE_ZONES = [
@@ -104,6 +113,8 @@ export function defaultSettings() {
         fri: ['국어', '수학', '체육', '미술', '음악', '창체'],
       },
       tomorrowSubject: '',
+      /* 점심 기본 식사 시간(분) — 점심 시간 밖에서 열거나 초기화할 때 쓰는 기본값 */
+      lunchDefault: 20,
       /* 교시·요일별 특별실 (비어 있으면 일반 교실) — 예: mon[1] = '과학실' */
       specialRooms: { mon: ['', '', '', '', '', ''], tue: ['', '', '', '', '', ''], wed: ['', '', '', '', '', ''], thu: ['', '', '', '', '', ''], fri: ['', '', '', '', '', ''] },
       order: PHASES.slice(),
@@ -148,6 +159,7 @@ export function defaultSettings() {
     },
     pick: {
       odd: 1,              // 홀수 명일 때: 1 = 1인 짝, 3 = 3인 짝
+      gender: 'random',    // random | balanced | same
     },
     notice: '내일 체육복 챙기기!',
     students: SAMPLE_STUDENTS.slice(),
@@ -213,6 +225,19 @@ export function normalizeSettings(raw) {
   if (!Array.isArray(d.signal.msgs) || d.signal.msgs.length !== 3) d.signal.msgs = ['친구와 [자유롭게] 이야기해요', '옆 친구랑 [작은 목소리로] 이야기해요', '모두 [조용히] 집중해요'];
   if (!['g', 'y', 'r'].includes(d.signal.level)) d.signal.level = 'y';
   if (!Array.isArray(d.students)) d.students = SAMPLE_STUDENTS.slice();
+  /* 학생 — 번호·이름·(선택) 성별만 남긴다 (예전 이름만 있는 목록도 그대로) */
+  d.students = (Array.isArray(d.students) ? d.students : []).map((s, i) => {
+    if (typeof s === 'string') s = { no: i + 1, name: s };
+    if (!s || typeof s !== 'object') return null;
+    const name = String(s.name == null ? '' : s.name).trim().slice(0, 20);
+    if (!name) return null;
+    const no = Number(s.no);
+    const out = { no: Number.isFinite(no) && no > 0 ? Math.round(no) : i + 1, name };
+    const g = normGender(s.gender != null ? s.gender : s.sex);
+    if (g) out.gender = g;
+    return out;
+  }).filter(Boolean);
+  if (!d.students.length && !(Array.isArray(raw.students) && raw.students.length === 0)) d.students = SAMPLE_STUDENTS.map(x => ({ ...x }));
 
   /* 하교 구역 — 예전 단일(zones) 데이터는 월~금 모두에 그대로 이관한다 */
   const rawHasWeek = isObj(raw.weekZones);
@@ -245,9 +270,15 @@ export function normalizeSettings(raw) {
   if (!['analog', 'digital'].includes(d.clock.mode)) d.clock.mode = 'analog';
   if (!['24', '12'].includes(String(d.clock.timeFormat))) d.clock.timeFormat = '24';
   d.clock.timeFormat = String(d.clock.timeFormat);
-  if (!isObj(d.pick)) d.pick = { odd: 1 };
+  if (!isObj(d.pick)) d.pick = { odd: 1, gender: 'random' };
   d.pick.odd = Number(d.pick.odd) === 3 ? 3 : 1;
+  if (!['random', 'balanced', 'same'].includes(d.pick.gender)) d.pick.gender = 'random';
   if (typeof d.breakTime.milk !== 'boolean') d.breakTime.milk = true;
+  /* 점심 기본 식사 시간 — 10~60분 정수 (예전 저장값·잘못된 값은 20분) */
+  {
+    const lm = Number(d.schedule.lunchDefault);
+    d.schedule.lunchDefault = Number.isFinite(lm) ? Math.round(Math.max(10, Math.min(60, lm))) : 20;
+  }
 
   /* 특별실 — 요일별 6칸 문자열로 정리 */
   if (!isObj(d.schedule.specialRooms)) d.schedule.specialRooms = {};

@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#E7F4FF">
 <title>교실 화면</title>
-<meta name="app-version" content="1.2.0">
+<meta name="app-version" content="1.3.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=120">
+<link rel="stylesheet" href="css/style.css?v=130">
 </head>
 <body data-screen="morning">
 <div id="stage">
@@ -35,6 +35,10 @@
       <div class="list" id="morTasks"></div>
     </div>
     <div class="focus-msg" id="morFocus"><span>바르게 앉아<br>수업에 집중해요.</span></div>
+    <div class="mor-alarm" id="morAlarm">
+      <div class="mor-al1">‘<span class="hl" id="morAlRoom">과학실</span>’로</div>
+      <div class="mor-al2">안전하게 이동하세요.</div>
+    </div>
   </section>
 
   <!-- ═══════════ 02 쉬는 시간 ═══════════ -->
@@ -81,6 +85,20 @@
       <div class="lu-ed-btns">
         <button class="lu-ed-btn" id="luEdCancel">취소</button>
         <button class="lu-ed-btn save" id="luEdSave">저장</button>
+      </div>
+    </div>
+    <button class="lu-clean-toggle" id="luCleanToggle" aria-pressed="false"><span class="em">🌟</span>다 먹는 날 <b id="luCleanState">OFF</b></button>
+    <div class="lu-clean" id="luClean" hidden>
+      <div class="lu-cl-head">
+        <div class="lu-cl-title"><span class="em">🌟</span>다 먹었어요! <b id="luDoneCount">0</b><span class="of" id="luDoneOf">/ 20명</span></div>
+        <div class="lu-cl-tools">
+          <button class="lu-cl-btn" id="luOnlyDone" aria-pressed="false">다 먹은 친구만 보기</button>
+          <button class="lu-cl-btn reset" id="luCleanReset">초기화</button>
+        </div>
+      </div>
+      <div class="lu-cl-pool done" id="luDonePool"></div>
+      <div class="lu-cl-rest" id="luClRest">
+        <div class="lu-cl-pool rest" id="luRestPool"></div>
       </div>
     </div>
   </section>
@@ -268,6 +286,12 @@
         <div class="pk-counts" id="pkCounts">
           <button data-gc="2">2모둠</button><button data-gc="3">3모둠</button><button data-gc="4" class="on">4모둠</button><button data-gc="5">5모둠</button><button data-gc="6">6모둠</button>
         </div>
+        <div class="pk-gender">
+          <span class="pk-lab sub">성별</span>
+          <div class="pk-gtog">
+            <button data-g="random" class="on">랜덤</button><button data-g="balanced">균형 유지</button><button data-g="same">같은 성별</button>
+          </div>
+        </div>
         <button class="bbtn again sm" id="pkGroupGo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>섞기</button>
       </div>
       <div class="pk-groups" id="pkGroups"></div>
@@ -279,6 +303,12 @@
         <div class="pk-odd"><span class="pk-lab sub">홀수</span>
           <div class="pk-oddtog" id="pkOdd">
             <button data-odd="1" class="on">1인 짝</button><button data-odd="3">3인 짝</button>
+          </div>
+        </div>
+        <div class="pk-gender">
+          <span class="pk-lab sub">성별</span>
+          <div class="pk-gtog">
+            <button data-g="random" class="on">랜덤</button><button data-g="balanced">균형 유지</button><button data-g="same">같은 성별</button>
           </div>
         </div>
         <button class="bbtn again sm" id="pkPairGo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>짝 섞기</button>
@@ -379,6 +409,67 @@
     </div>
   </section>
 
+  <!-- ═══════════ 🪧 점수판 ═══════════ -->
+  <section class="screen scr-scoreboard" id="scr-scoreboard">
+    <div class="blob sb-blob1"></div><div class="blob sb-blob2"></div><div class="blob sb-blob3"></div>
+    <div class="chip sb-chip"><span class="sb-em">🪧</span>점수판</div>
+    <div class="sb-top">
+      <div class="sb-count">
+        <span class="sb-lab">모둠 수</span>
+        <button class="sb-cbtn" id="sbMinus" aria-label="모둠 줄이기">−</button>
+        <span class="sb-cnum" id="sbCount">4</span><span class="sb-cunit">모둠</span>
+        <button class="sb-cbtn" id="sbPlus" aria-label="모둠 늘리기">＋</button>
+      </div>
+      <button class="sb-reset" id="sbReset">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><polyline points="3,4 3,9.5 8.5,9.5"/></svg><span id="sbResetLabel">전체 초기화</span>
+      </button>
+    </div>
+    <div class="sb-hint" id="sbHint">모둠 이름을 누르면 바로 고칠 수 있어요</div>
+    <div class="sb-grid" id="sbGrid"></div>
+  </section>
+
+  <!-- ═══════════ 📝 글씨 (한글 공책 격자) ═══════════ -->
+  <section class="screen scr-writing" id="scr-writing">
+    <div class="blob wr-blob1"></div><div class="blob wr-blob2"></div>
+    <div class="chip wr-chip"><span class="wr-em">📝</span>글씨</div>
+    <div class="wr-inputwrap">
+      <textarea class="wr-input" id="wrInput" rows="1" wrap="off" maxlength="80" placeholder="여기에 문장을 입력하면 한 칸에 한 글자씩 들어가요 (Enter = 다음 줄)" aria-label="공책에 쓸 글"></textarea>
+      <span class="wr-count" id="wrCount">0 / 50칸</span>
+      <button class="wr-btn light" id="wrClearText">글자 지우기</button>
+    </div>
+    <div class="wr-bar wr-shapes" id="wrShapes">
+      <span class="wr-bar-lab">글자 모양</span>
+      <button class="wr-shape" data-shape="square">네모형</button>
+      <button class="wr-shape" data-shape="triTilt">기울인 세모</button>
+      <button class="wr-shape" data-shape="triUp">바른 세모</button>
+      <button class="wr-shape" data-shape="diamond">마름모</button>
+      <button class="wr-shape" data-shape="hex">육각형</button>
+      <button class="wr-shape on" data-shape="none">없음</button>
+      <span class="wr-tip">모양을 고른 뒤 칸을 콕 누르면 딱 씌워져요</span>
+    </div>
+    <div class="wr-bar wr-pens">
+      <span class="wr-bar-lab">선 그리기</span>
+      <div class="wr-colors" id="wrColors">
+        <button class="wr-color on" data-wcolor="red" title="빨강" aria-label="빨강"></button>
+        <button class="wr-color" data-wcolor="blue" title="파랑" aria-label="파랑"></button>
+        <button class="wr-color" data-wcolor="green" title="초록" aria-label="초록"></button>
+        <button class="wr-color" data-wcolor="purple" title="보라" aria-label="보라"></button>
+        <button class="wr-color" data-wcolor="black" title="검정" aria-label="검정"></button>
+      </div>
+      <div class="wr-thick">
+        <span class="wr-thick-lb">굵기</span>
+        <input type="range" id="wrSize" min="2" max="12" step="1" value="5" aria-label="선 굵기">
+        <span class="wr-dot" id="wrSizeDot"></span>
+      </div>
+      <button class="wr-btn" id="wrUndo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>되돌리기</button>
+      <button class="wr-btn" id="wrClearLines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>선 지우기</button>
+    </div>
+    <div class="wr-book" id="wrBook">
+      <div class="wr-grid" id="wrGrid"></div>
+      <canvas class="wr-canvas" id="wrCanvas" aria-label="공책 선 그리기"></canvas>
+    </div>
+  </section>
+
   <!-- ═══════════ 큰 화면 한 줄 공지 ═══════════ -->
   <section class="screen scr-notice" id="scr-notice">
     <div class="sun no-sun"></div><div class="blob no-blob1"></div><div class="blob no-blob2"></div>
@@ -466,6 +557,8 @@
     <button data-scr="pick">🎤 차례</button>
     <button data-scr="signal">🚥 신호등</button>
     <button data-scr="noise">🔊 소음</button>
+    <button data-scr="scoreboard">🪧 점수판</button>
+    <button data-scr="writing">📝 글씨</button>
     <button data-scr="chalk">👩‍🏫 칠판</button>
     <button data-scr="notice">📢 공지</button>
   </div>
@@ -476,6 +569,6 @@
   <div id="settingsModal" class="modal" hidden></div>
 </div>
 
-<script type="module" src="js/app.js?v=120"></script>
+<script type="module" src="js/app.js?v=130"></script>
 </body>
 </html>

@@ -9,6 +9,8 @@ import { getTodayMeal } from './meal.js';
 import { unlockAudio, chime, BuiltinMelody, tickSound, signalSound, focusBell } from './audio.js';
 import { Chalkboard, CHALK_COLORS } from './chalk.js';
 import { NoiseMeter, NOISE_YEL, NOISE_RED } from './noise.js';
+import { Scoreboard } from './scoreboard.js';
+import { WritingPad, WR_COLS, WR_ROWS } from './writing.js';
 import { SettingsUI } from './settings.js';
 
 /* ══════════════ 0. 화면 맞춤(스케일) ══════════════ */
@@ -27,13 +29,13 @@ const ZONE_COLORS = ['#2FBF97', '#51B2EC', '#F2A93B', '#EE7E9E'];
 const CHECK_COLORS = ['#35C39B', '#54B4EE', '#F07FA0'];
 const GROUP_COLORS = ['#FF8FA9', '#54B4EE', '#35C39B', '#F2A93B', '#9B7BFF', '#EE7E9E'];
 const DISH_PLATES = ['#C99655', '#7FC46C', '#F0764A', '#E3BE6C', '#E8665A', '#FF9F1C', '#8B9DE8'];
-const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'dismissal', 'signal', 'noise', 'notice', 'chalk', 'clock'];
+const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'dismissal', 'signal', 'noise', 'scoreboard', 'writing', 'notice', 'chalk', 'clock'];
 const SCREEN_EL = {
   morning: 'scr-morning', break: 'scr-break', lunch: 'scr-lunch', 'class': 'scr-class', cleaning: 'scr-cleaning',
-  timer: 'scr-timer', pick: 'scr-pick', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock',
+  timer: 'scr-timer', pick: 'scr-pick', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', scoreboard: 'scr-scoreboard', writing: 'scr-writing', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock',
 };
 const DAY_SCREENS = ['morning', 'break', 'lunch', 'cleaning', 'dismissal'];
-const TOOL_SCREENS = ['timer', 'pick', 'signal', 'noise', 'notice', 'chalk', 'clock'];
+const TOOL_SCREENS = ['timer', 'pick', 'signal', 'noise', 'scoreboard', 'writing', 'notice', 'chalk', 'clock'];
 
 let current = 'morning';       // 지금 활성 화면 id (timer / stopwatch 모두 'timer')
 let meal = { dishes: [], source: 'none' };
@@ -133,6 +135,8 @@ function showScreen(id, opts = {}) {
   else if (id === 'dismissal') renderDismissal();
   else if (id === 'signal') renderSignal();
   else if (id === 'noise') { if (noiseMeter) noiseMeter.open(); }
+  else if (id === 'scoreboard') { if (scoreboard) scoreboard.enter(); }
+  else if (id === 'writing') { if (writingPad) writingPad.enter(); }
   else if (id === 'notice') renderNotice();
   else if (id === 'clock') enterClock();
   else if (id === 'chalk') { /* 칠판은 그대로 */ }
@@ -274,17 +278,32 @@ function morningTasks(now) {
   return { list: base, autoMilk: false };
 }
 
-let lastMorningFocus = null, lastMorningFmt = '', lastMorningDay = '', lastMorningMilk = false;
+let lastMorningFocus = null, lastMorningFmt = '', lastMorningDay = '', lastMorningMilk = false, lastMorningAlarm = '';
+let lastMorningAlarmChime = '';
+/** 1교시가 특별실 이동 수업인 날 — 1교시 시작 5분 전부터 시작 직전까지 아침 화면을 이동 알람으로 */
+function morningMoveAlarm(now) {
+  const dayKey = dayKeyOf(now);
+  if (!dayKey) return null;
+  const room = specialRoomAt(dayKey, 0);
+  if (!room) return null;
+  const p0 = hhmmToMin(S.settings.schedule.periods[0] && S.settings.schedule.periods[0].start);
+  if (!isFinite(p0)) return null;
+  const t = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  if (t < p0 - 5 || t >= p0) return null;
+  return { room, key: `${isoDate(now)}|${dayKey}`, start: p0 };
+}
 function renderMorning(now = new Date()) {
   const d = now instanceof Date ? now : new Date(now);
   const tf = timeFmt();
   const scr = $('#scr-morning');
   const focused = classPeriodAt(d) >= 0;         // 수업 시간 중 화면을 켜면 — 왼쪽 시계 + 집중 문구
+  const alarm = focused ? null : morningMoveAlarm(d);   // 1교시 특별실 이동 5분 전 — 시계는 그대로 두고 알람
   scr.classList.toggle('class-focus', focused);
+  scr.classList.toggle('mor-move-alarm', !!alarm);
   scr.classList.toggle('h12', tf === '12');
   $('#morClock').textContent = fmtHM(d, tf);
   paintGlobalDate(d);
-  $('#morPhase').textContent = phaseLabelAt(d);
+  $('#morPhase').textContent = alarm ? '1교시 이동' : phaseLabelAt(d);
   const head = String(S.settings.morning.headline || '').trim();
   const sp = head.indexOf(' ');
   if (sp > 0) $('#morHeadline').innerHTML = `<b>${esc(head.slice(0, sp))}</b> ${esc(head.slice(sp + 1))}`;
@@ -294,6 +313,21 @@ function renderMorning(now = new Date()) {
   $('#morTasks').innerHTML = mt.list.map((t, i) => `
     <div class="item${mt.autoMilk && i === mt.list.length - 1 ? ' milk-auto' : ''}"><div class="num" style="background:${TASK_COLORS[i % TASK_COLORS.length]}">${i + 1}</div><div class="txt">${esc(t)}</div></div>`).join('');
   lastMorningFocus = focused; lastMorningFmt = tf; lastMorningDay = isoDate(d); lastMorningMilk = mt.autoMilk;
+  lastMorningAlarm = alarm ? alarm.key : '';
+  if (alarm) {
+    const roomEl = $('#morAlRoom');
+    if (roomEl.textContent !== alarm.room) roomEl.textContent = alarm.room;
+    const al1 = $('.mor-al1'), al2 = $('.mor-al2');
+    if (al1) fitTomorrowFont(al1, `‘${alarm.room}’로`, 790, 132, 44);
+    if (al2) fitTomorrowFont(al2, '안전하게 이동하세요.', 800, 108, 44);
+    if (lastMorningAlarmChime !== alarm.key) {        // 알림음은 그날 한 번만
+      lastMorningAlarmChime = alarm.key;
+      if (S.settings.chime) chime('move');
+    }
+  } else if ($('.mor-al1') && $('.mor-al1').style.fontSize) {
+    $('.mor-al1').style.fontSize = '';
+    $('.mor-al2').style.fontSize = '';
+  }
 }
 
 /* ══════════════ 6. 쉬는 시간 ══════════════ */
@@ -470,6 +504,10 @@ function lunchEditClose(save) {
   if (save) toast('오늘 점심 메뉴를 저장했어요');
 }
 
+function lunchDefaultMin() {
+  const v = Math.round(Number(S.settings.schedule.lunchDefault));
+  return Number.isFinite(v) ? clamp(v, 10, 60) : 20;
+}
 function enterLunch(auto) {
   const now = new Date();
   if (!lstate.inited) {
@@ -478,7 +516,9 @@ function enterLunch(auto) {
   } else if (auto) {
     initLunchFromSchedule(now);
   }
+  loadCleanDay();
   paintLunch();
+  renderLunchClean();
   if (mealDay !== isoDate()) loadMeal(false);
 }
 
@@ -495,7 +535,7 @@ function initLunchFromSchedule(now) {
     lstate.done = false;
     lstate.endAt = performance.now() + remain * 1000;
   } else {
-    lstate.total = 20 * 60;
+    lstate.total = lunchDefaultMin() * 60;      // 설정한 ‘점심 기본 식사 시간’
     lstate.base = lstate.total;
     lstate.remain = lstate.total;
     lstate.running = false;
@@ -504,6 +544,7 @@ function initLunchFromSchedule(now) {
 }
 
 function paintLunch() {
+  if (clean.date !== isoDate()) { loadClean(); renderLunchClean(); }
   $('#luTime').textContent = secToMS(lstate.remain);
   const f = lstate.total > 0 ? clamp(lstate.remain / lstate.total, 0, 1) : 0;
   $('#luBar').style.width = (f * 100).toFixed(1) + '%';
@@ -536,7 +577,8 @@ function lunchAdjust(deltaMin) {
 function lunchReset() {
   lstate.running = false;
   lstate.done = false;
-  lstate.total = lstate.base || lstate.total;
+  lstate.total = lunchDefaultMin() * 60;     // 설정한 ‘점심 기본 식사 시간’으로
+  lstate.base = lstate.total;
   lstate.remain = lstate.total;
   paintLunch();
 }
@@ -550,6 +592,88 @@ function lunchTick() {
     if (S.settings.chime) chime('lunch');
   } else lstate.remain = remain;
   if (current === 'lunch') paintLunch();
+}
+
+/* ══════════════ 7-b. 점심 시간 🌟 다 먹는 날 (원터치 이름 알약 · 날짜별 저장) ══════════════ */
+const CLEAN_KEY = 'class-tv:cleanplate';
+let clean = { date: '', on: false, only: false, done: [] };
+
+function loadClean() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(CLEAN_KEY) || 'null'); } catch (e) { o = null; }
+  if (o && o.date === isoDate()) {
+    clean = {
+      date: o.date, on: !!o.on, only: !!o.only,
+      done: Array.isArray(o.done) ? o.done.map(Number).filter(n => Number.isFinite(n)) : [],
+    };
+  } else {
+    clean = { date: isoDate(), on: false, only: false, done: [] };       // 날짜가 바뀌면 새로 시작
+  }
+  return clean;
+}
+function loadCleanDay() { if (clean.date !== isoDate()) loadClean(); return clean; }
+function saveClean() {
+  try { localStorage.setItem(CLEAN_KEY, JSON.stringify(clean)); } catch (e) { /* 무시 */ }
+}
+function cleanToggle() {
+  loadCleanDay();
+  clean.on = !clean.on;
+  saveClean();
+  renderLunchClean();
+}
+function cleanPillClick(no) {
+  loadCleanDay();
+  const i = clean.done.indexOf(no);
+  if (i >= 0) clean.done.splice(i, 1); else clean.done.push(no);    // 다시 누르면 원래 자리로
+  saveClean();
+  renderLunchClean();
+}
+function cleanOnlyToggle() {
+  loadCleanDay();
+  clean.only = !clean.only;
+  saveClean();
+  renderLunchClean();
+}
+function cleanReset() {
+  loadCleanDay();
+  clean.done = [];
+  saveClean();
+  renderLunchClean();
+}
+function renderLunchClean() {
+  loadCleanDay();
+  const scr = $('#scr-lunch');
+  if (!scr) return;
+  scr.classList.toggle('clean-on', !!clean.on);
+  const box = $('#luClean');
+  if (box) box.hidden = !clean.on;
+  const tg = $('#luCleanToggle');
+  if (tg) { tg.classList.toggle('on', !!clean.on); tg.setAttribute('aria-pressed', clean.on ? 'true' : 'false'); }
+  const stEl = $('#luCleanState');
+  if (stEl) stEl.textContent = clean.on ? 'ON' : 'OFF';
+  if (!clean.on) return;
+  const st = S.settings.students || [];
+  const doneSet = new Set(clean.done);
+  const doneList = st.filter(s => doneSet.has(s.no));
+  const restList = st.filter(s => !doneSet.has(s.no));
+  $('#luDoneCount').textContent = String(doneList.length);
+  $('#luDoneOf').textContent = `/ ${st.length}명`;
+  const pill = (s, cls) => `<button class="lu-pill ${cls}" data-cno="${s.no}" aria-pressed="${cls === 'done' ? 'true' : 'false'}">${cls === 'done' ? '<span class="star">🌟</span>' : ''}<span class="n">${s.no}</span><span class="nm">${esc(s.name)}</span></button>`;
+  const donePool = $('#luDonePool');
+  donePool.innerHTML = doneList.length
+    ? doneList.map(s => pill(s, 'done')).join('')
+    : '<span class="lu-pool-empty">아직 없어요 — 아래 이름을 콕 눌러 주세요</span>';
+  const restPool = $('#luRestPool');
+  restPool.innerHTML = restList.length
+    ? restList.map(s => pill(s, 'rest')).join('')
+    : '<span class="lu-pool-empty all">모두 다 먹었어요! 🎉</span>';
+  const od = $('#luOnlyDone');
+  if (od) { od.classList.toggle('on', !!clean.only); od.setAttribute('aria-pressed', clean.only ? 'true' : 'false'); }
+  const rest = $('#luClRest');
+  if (rest) rest.hidden = !!clean.only;
+  box.classList.toggle('only', !!clean.only);
+  box.classList.toggle('many', st.length > 24);
+  box.classList.toggle('many2', st.length > 34);
 }
 
 /* ══════════════ 8. 청소 시간 ══════════════ */
@@ -999,9 +1123,10 @@ function paintPick() {
     exEl.hidden = true;
     exEl.innerHTML = '';
   }
-  // 모둠 수 버튼 강조 · 홀수 짝 토글
+  // 모둠 수 버튼 강조 · 홀수 짝 토글 · 성별 옵션
   $$('#pkCounts button').forEach(b => b.classList.toggle('on', Number(b.dataset.gc) === pickState.groupCount));
   $$('#pkOdd button').forEach(b => b.classList.toggle('on', Number(b.dataset.odd) === oddPairMode()));
+  $$('.pk-gtog button').forEach(b => b.classList.toggle('on', b.dataset.g === genderMode()));
   if (pickState.tab === 'group') {
     if (pickState.groups) renderGroups(); else paintGroupPlaceholder();
   }
@@ -1072,6 +1197,33 @@ function groupLayout(n) {
   return { cols, rows };
 }
 
+/* ───────── 성별 옵션 (랜덤 | 균형 유지 | 같은 성별) ───────── */
+function genderOf(s) { return s && (s.gender === 'm' || s.gender === 'f') ? s.gender : ''; }
+function genderMode() {
+  const g = S.settings.pick && S.settings.pick.gender;
+  return ['random', 'balanced', 'same'].includes(g) ? g : 'random';
+}
+function setGenderMode(g) {
+  if (!['random', 'balanced', 'same'].includes(g)) return;
+  patchSettings(s => { if (!s.pick) s.pick = { odd: 1 }; s.pick.gender = g; }, 'pick-gender');
+  pickState.groups = null;                // 선택을 바꾸면 다시 ‘섞기’ 전까지 ‘?’
+  pickState.pairs = null;
+  paintPick();
+}
+function splitByGender(list) {
+  const m = [], f = [], u = [];
+  list.forEach(s => { const g = genderOf(s); if (g === 'm') m.push(s); else if (g === 'f') f.push(s); else u.push(s); });
+  return { m, f, u };
+}
+/** 이미 들어간 인원이 가장 적은 모둠에 넣는다 (인원 균형) */
+function dealToSmallest(groups, list) {
+  shuffle(list).forEach(s => {
+    let gi = 0;
+    for (let i = 1; i < groups.length; i++) if (groups[i].length < groups[gi].length) gi = i;
+    groups[gi].push(s);
+  });
+}
+
 function paintGroupPlaceholder() {
   const n = clamp(pickState.groupCount, 2, 6);
   const { cols, rows } = groupLayout(n);
@@ -1085,11 +1237,47 @@ function paintGroupPlaceholder() {
     </div>`).join('');
 }
 
+/** 같은 성별 모둠 — 남자 모둠·여자 모둠 수를 골라 모둠 크기가 가장 고르게 (가능하면 n모둠을 모두 씀) */
+function planSameGender(n, mc, fc) {
+  let best = null;
+  const gBmin = mc > 0 ? 1 : 0, gFmin = fc > 0 ? 1 : 0;
+  for (let gB = gBmin; gB <= Math.min(n, mc); gB++) {
+    for (let gF = gFmin; gF <= Math.min(n - gB, fc); gF++) {
+      if (gB + gF < 1) continue;
+      const sizes = [];
+      for (let i = 0; i < gB; i++) sizes.push(Math.floor(mc / gB) + (i < mc % gB ? 1 : 0));
+      for (let i = 0; i < gF; i++) sizes.push(Math.floor(fc / gF) + (i < fc % gF ? 1 : 0));
+      const cost = sizes.reduce((a, x) => a + x * x, 0) + (n - gB - gF) * 1000;
+      if (!best || cost < best.cost) best = { gB, gF, cost };
+    }
+  }
+  return best ? [best.gB, best.gF] : [0, 0];
+}
 function makeGroups() {
-  const st = shuffle(S.settings.students || []);
+  const all = S.settings.students || [];
   const n = clamp(pickState.groupCount, 2, 6);
   const groups = Array.from({ length: n }, () => []);
-  st.forEach((s, i) => groups[i % n].push(s));
+  const mode = genderMode();
+  const hasGender = all.some(s => genderOf(s));
+  if (mode === 'random' || !hasGender) {
+    shuffle(all).forEach((s, i) => groups[i % n].push(s));              // 기존과 같이 완전 랜덤
+  } else {
+    const { m, f, u } = splitByGender(all);
+    if (mode === 'balanced') {
+      // 남·여를 번갈아 가장 적은 모둠으로 → 모둠 인원·남녀 수가 고르게
+      dealToSmallest(groups, m);
+      dealToSmallest(groups, f);
+      dealToSmallest(groups, u);
+    } else {
+      // 같은 성별끼리 모둠으로 (남자 모둠·여자 모둠 수를 골라 모둠 크기를 고르게)
+      const [gB, gF] = planSameGender(n, m.length, f.length);
+      const boyGroups = groups.slice(0, gB);
+      const girlGroups = groups.slice(gB, gB + gF);
+      shuffle(m).forEach((s, i) => { if (boyGroups.length) boyGroups[i % boyGroups.length].push(s); else groups[i % n].push(s); });
+      shuffle(f).forEach((s, i) => { if (girlGroups.length) girlGroups[i % girlGroups.length].push(s); else groups[i % n].push(s); });
+      dealToSmallest(groups, u);          // 성별이 없는 학생은 랜덤으로 빈자리에
+    }
+  }
   pickState.groups = groups;
   paintPick();
 }
@@ -1141,10 +1329,45 @@ function paintPairPlaceholder() {
 }
 
 function makePairs() {
-  const st = shuffle(S.settings.students || []);
-  const pairs = [];
-  let i = 0;
-  pairSizes(st.length).forEach(sz => { pairs.push(st.slice(i, i + sz)); i += sz; });
+  const all = S.settings.students || [];
+  const sizes = pairSizes(all.length);
+  const pairs = sizes.map(() => []);
+  const mode = genderMode();
+  const hasGender = all.some(s => genderOf(s));
+  if (mode === 'random' || !hasGender) {
+    const st = shuffle(all);
+    let i = 0;
+    sizes.forEach((sz, pi) => { pairs[pi] = st.slice(i, i + sz); i += sz; });
+  } else {
+    const { m, f, u } = splitByGender(all);
+    if (mode === 'balanced') {
+      // 가장 적은 쪽을 번갈아 채워 짝마다 남·여를 섞는다
+      const B = shuffle(m), F = shuffle(f), U = shuffle(u);
+      const bi = { i: 0 }, fi = { i: 0 }, ui = { i: 0 };
+      const take = (pool, idx) => (idx.i < pool.length ? pool[idx.i++] : null);
+      const maxCap = Math.max(0, ...sizes);
+      for (let r = 0; r < maxCap; r++) {
+        pairs.forEach((p, pi) => {
+          if (r >= sizes[pi]) return;
+          const prefB = ((pi + r) % 2 === 0);
+          const pick = prefB
+            ? (take(B, bi) || take(F, fi) || take(U, ui))
+            : (take(F, fi) || take(B, bi) || take(U, ui));
+          if (pick) p.push(pick);
+        });
+      }
+      [...B.slice(bi.i), ...F.slice(fi.i), ...U.slice(ui.i)].forEach(s => {
+        let pi = 0;
+        for (let i = 1; i < pairs.length; i++) if (pairs[i].length < pairs[pi].length) pi = i;
+        pairs[pi].push(s);
+      });
+    } else {
+      // 같은 성별끼리: 남자들 → 여자들 → 성별 없는 친구들 순서로 채운다 (인원이 홀수면 경계 한 짝만 섞임)
+      const seq = [...shuffle(m), ...shuffle(f), ...shuffle(u)];
+      let i = 0;
+      sizes.forEach((sz, pi) => { pairs[pi] = seq.slice(i, i + sz); i += sz; });
+    }
+  }
   pickState.pairs = pairs;
   paintPick();
 }
@@ -1427,7 +1650,7 @@ function setClockMode(mode) {
 }
 
 /* ══════════════ 15. 설정 ══════════════ */
-let chalkboard = null, noiseMeter = null, settingsUI = null;
+let chalkboard = null, noiseMeter = null, settingsUI = null, scoreboard = null, writingPad = null;
 
 function openSettings() {
   settingsUI.open('schedule');
@@ -1443,7 +1666,7 @@ const settingsCallbacks = {
     breakCacheKey = '';
     S.session.autoPhase = '';
     applyTheme();
-    renderMorning(); renderCleaning(); renderDismissal(); renderSignal(); renderNotice(); renderLunchMenu();
+    renderMorning(); renderCleaning(); renderDismissal(); renderSignal(); renderNotice(); renderLunchMenu(); renderLunchClean();
     if (!pickState.busy) resetPickEntry();
     updateWeather(false);
     loadMeal(true);
@@ -1514,6 +1737,15 @@ function bindEvents() {
   $('#luMinus').addEventListener('click', () => lunchAdjust(-1));
   $('#luPlus').addEventListener('click', () => lunchAdjust(1));
   $('#luReset').addEventListener('click', lunchReset);
+  // 점심 🌟 다 먹는 날 — ON/OFF · 이름 알약 콕 누르기 · 다 먹은 친구만 보기 · 초기화
+  $('#luCleanToggle').addEventListener('click', cleanToggle);
+  $('#luOnlyDone').addEventListener('click', cleanOnlyToggle);
+  $('#luCleanReset').addEventListener('click', cleanReset);
+  $('#luClean').addEventListener('click', e => {
+    const b = e.target.closest('.lu-pill[data-cno]');
+    if (!b) return;
+    cleanPillClick(Number(b.dataset.cno));
+  });
 
   // 청소 음악
   $('#clPlay').addEventListener('click', cleaningPlay);
@@ -1612,6 +1844,10 @@ function bindEvents() {
     pickState.pairs = null;                // 선택을 바꾸면 다시 ‘짝 섞기’ 전까지 ‘?’
     paintPick();
   });
+  $$('.pk-gtog').forEach(g => g.addEventListener('click', e => {
+    const b = e.target.closest('button[data-g]');
+    if (b) setGenderMode(b.dataset.g);
+  }));
 
   // 집중 신호등
   $$('.scr-signal .bay').forEach(b => b.addEventListener('click', () => setSignal(b.dataset.lv)));
@@ -1648,6 +1884,9 @@ function init() {
     onMode: (m) => patchSettings(s => { s.noise.mode = m; }, 'noise-mode'),
     onSens: (v) => patchSettings(s => { s.noise.sens = v; }, 'noise-sens'),
   });
+  scoreboard = new Scoreboard();
+  writingPad = new WritingPad();
+  loadClean();
   settingsUI = new SettingsUI(settingsCallbacks);
 
   bindEvents();
@@ -1701,12 +1940,14 @@ function init() {
         const tf = timeFmt();
         const focused = classPeriodAt(now) >= 0;
         const mt = morningTasks(now);
-        if (focused !== lastMorningFocus || tf !== lastMorningFmt || isoDate(now) !== lastMorningDay || mt.autoMilk !== lastMorningMilk) {
+        const al = focused ? null : morningMoveAlarm(now);
+        const alKey = al ? al.key : '';
+        if (focused !== lastMorningFocus || tf !== lastMorningFmt || isoDate(now) !== lastMorningDay || mt.autoMilk !== lastMorningMilk || alKey !== lastMorningAlarm) {
           renderMorning(now);
         } else {
           const hm = fmtHM(now, tf);
           if ($('#morClock').textContent !== hm) $('#morClock').textContent = hm;
-          const pl = phaseLabelAt(now);
+          const pl = al ? '1교시 이동' : phaseLabelAt(now);
           if ($('#morPhase').textContent !== pl) $('#morPhase').textContent = pl;
         }
       } else if (current === 'break') {
@@ -1719,7 +1960,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=120').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=130').catch(() => {});
     });
   }
 }
@@ -1738,10 +1979,31 @@ window.CTV = {
     tab: setTimerTab, state: () => ({ ...tstate }),
     sw: { start: swStart, pause: swPause, reset: swReset, lap: swLap, state: () => ({ ...sw, ms: swElapsed(), laps: sw.laps.slice() }) },
   },
-  lunch: { toggle: lunchToggle, adjust: lunchAdjust, reset: lunchReset, state: () => ({ ...lstate }), edit: lunchEditOpen, close: lunchEditClose, isEditing: () => lunchEdit },
-  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes },
+  lunch: {
+    toggle: lunchToggle, adjust: lunchAdjust, reset: lunchReset, state: () => ({ ...lstate }), edit: lunchEditOpen, close: lunchEditClose, isEditing: () => lunchEdit,
+    defaultMin: lunchDefaultMin,
+    clean: { state: () => ({ ...clean, done: clean.done.slice() }), toggle: cleanToggle, pill: cleanPillClick, only: cleanOnlyToggle, reset: cleanReset, render: renderLunchClean },
+  },
+  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode },
+  scoreboard: {
+    summary: () => (scoreboard ? scoreboard.summary() : null),
+    setCount: (n) => scoreboard && scoreboard.setCount(n),
+    add: (i, d) => scoreboard && scoreboard.addScore(i, d),
+    reset: () => scoreboard && scoreboard.resetAll(),
+    render: () => scoreboard && scoreboard.render(),
+  },
+  writing: {
+    state: () => (writingPad ? writingPad.state() : null),
+    setText: (t) => writingPad && writingPad.setText(t),
+    shape: (s) => writingPad && writingPad.setShapeTool(s),
+    applyShape: (i, s) => writingPad && writingPad.applyShape(i, s),
+    select: (i) => writingPad && writingPad.selectCell(i),
+    undo: () => writingPad && writingPad.undo(),
+    clearLines: () => writingPad && writingPad.clearLines(),
+    pad: () => writingPad,
+  },
   signal: { set: setSignal },
-  morning: { render: renderMorning, tasksAt: (d) => morningTasks(d ? new Date(d) : new Date()), classPeriodAt: (d) => classPeriodAt(d ? new Date(d) : new Date()) },
+  morning: { render: renderMorning, tasksAt: (d) => morningTasks(d ? new Date(d) : new Date()), classPeriodAt: (d) => classPeriodAt(d ? new Date(d) : new Date()), alarmAt: (d) => morningMoveAlarm(d ? new Date(d) : new Date()) },
   tomorrow: (d) => tomorrowInfo(d ? new Date(d) : new Date()),
   timeFormat: timeFmt,
   specialRoomAt,

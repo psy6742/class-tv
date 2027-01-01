@@ -1,11 +1,11 @@
 /* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다 */
-const VERSION = 'class-tv-v1.2';
+const VERSION = 'class-tv-v1.3';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=120',
-  './js/app.js?v=120',
+  './css/style.css?v=130',
+  './js/app.js?v=130',
   './js/util.js',
   './js/defaults.js',
   './js/store.js',
@@ -14,6 +14,8 @@ const ASSETS = [
   './js/audio.js',
   './js/chalk.js',
   './js/noise.js',
+  './js/scoreboard.js',
+  './js/writing.js',
   './js/settings.js',
   './fonts/MapoPeacefullA.woff',
   './manifest.json',

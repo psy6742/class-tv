@@ -1,8 +1,8 @@
 /* settings.js — 설정 창 (시각표 · 멘트 · 학생/하교 · TV 공개 파일 · 급식/날씨)
    모든 편집은 초안(draft)에 쓰고 [저장]을 눌러야 반영된다. 저장은 localStorage 뿐이다. */
-import { $, $$, esc, deepClone, linesOf, hhmmToMin } from './util.js';
+import { $, $$, esc, deepClone, linesOf, hhmmToMin, clamp } from './util.js';
 import { S, applySettings, saveSettings } from './store.js';
-import { PHASES, PHASE_NAME, ZONE_SLOTS, DAYS } from './defaults.js';
+import { PHASES, PHASE_NAME, ZONE_SLOTS, DAYS, normGender } from './defaults.js';
 import { fetchNeisMeal } from './meal.js';
 
 const TABS = [
@@ -17,17 +17,34 @@ const TAB_TITLE = { schedule: '시간표 · 자동 전환', ment: '멘트 · 문
 const DAY_KO = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금' };
 
 /* ───────── 문자열 ↔ 자료 변환 ───────── */
+/** '김민수 남' · '김민수 (여)'처럼 끝에 붙은 성별 표기를 떼어 낸다 (없으면 그대로) */
+export function splitGenderSuffix(text) {
+  let body = String(text == null ? '' : text).trim();
+  let gender = '';
+  let m = /\s*[（(]\s*([^()（）]{1,6}?)\s*[)）]\s*$/.exec(body);
+  if (m && normGender(m[1])) { gender = normGender(m[1]); body = body.slice(0, m.index).trim(); }
+  else {
+    m = /\s+(\S{1,4})$/.exec(body);
+    if (m && normGender(m[1]) && body.slice(0, m.index).trim()) { gender = normGender(m[1]); body = body.slice(0, m.index).trim(); }
+  }
+  return { name: body, gender };
+}
 export function studentsToText(list) {
-  return (list || []).map(s => `${s.no} ${s.name}`).join('\n');
+  return (list || []).map(s => `${s.no} ${s.name}${s.gender ? ' ' + (s.gender === 'm' ? '남' : '여') : ''}`).join('\n');
 }
 export function parseStudentsText(text) {
   const out = [];
   linesOf(text, 60).forEach((line, i) => {
     const m = /^(\d{1,3})[\s.\-:)]+(.+)$/.exec(line);
-    let no, name;
-    if (m) { no = Number(m[1]); name = m[2].trim(); }
-    else { no = i + 1; name = line.replace(/^\d{1,3}[\s.\-:)]+/, '').trim(); }
-    if (name) out.push({ no, name });
+    let no, body;
+    if (m) { no = Number(m[1]); body = m[2].trim(); }
+    else { no = i + 1; body = line.replace(/^\d{1,3}[\s.\-:)]+/, '').trim(); }
+    const g = splitGenderSuffix(body);
+    const name = g.name.trim();
+    if (!name) return;
+    const item = { no, name };
+    if (g.gender) item.gender = g.gender;
+    out.push(item);
   });
   return out;
 }
@@ -118,12 +135,23 @@ export function normalizeTvPublic(input) {
     st.slice(0, 60).forEach((s, i) => {
       if (typeof s === 'string') {
         const m = /^(\d{1,3})[\s.\-:)]+(.+)$/.exec(s.trim());
-        if (m) out.students.push({ no: Number(m[1]), name: m[2].trim() });
-        else out.students.push({ no: i + 1, name: s.trim() });
+        const g = splitGenderSuffix(m ? m[2].trim() : s.trim());
+        if (g.name) {
+          const item = { no: m ? Number(m[1]) : i + 1, name: g.name.slice(0, 20) };
+          if (g.gender) item.gender = g.gender;
+          out.students.push(item);
+        }
       } else if (s && typeof s === 'object') {
-        const name = String(s.name || s.nm || s.studentName || '').trim();
+        const rawName = String(s.name || s.nm || s.studentName || '').trim();
         const no = Number(s.no != null ? s.no : (s.number != null ? s.number : (s.num != null ? s.num : i + 1)));
-        if (name) out.students.push({ no: isFinite(no) ? no : i + 1, name: name.slice(0, 20) });
+        let gender = normGender(s.gender != null ? s.gender : (s.sex != null ? s.sex : s.성별));
+        let name = rawName;
+        if (!gender) { const sp = splitGenderSuffix(rawName); name = sp.name; gender = sp.gender; }
+        if (name) {
+          const item = { no: isFinite(no) ? no : i + 1, name: name.slice(0, 20) };
+          if (gender) item.gender = gender;
+          out.students.push(item);
+        }
       }
     });
     out.students = out.students.filter(s => s.name);
@@ -335,6 +363,13 @@ export class SettingsUI {
         <input type="time" class="st-in st-time-in" data-p="schedule.lunch.end" value="${esc(s.lunch.end)}">
         <span class="st-hint">종료 시각이 ‘식사 정리까지’의 처음 남은 시간이에요</span>
       </div>
+      <div class="st-row"><span class="st-lab">점심 기본 식사 시간</span>
+        <button class="st-btn small" data-act="lunchmin-dec" aria-label="점심 기본 식사 시간 줄이기">−</button>
+        <input class="st-in num" type="number" min="10" max="60" step="1" inputmode="numeric" data-p="schedule.lunchDefault" data-type="int" value="${Number(s.lunchDefault) || 20}" aria-label="점심 기본 식사 시간(분)">
+        <span class="st-hint">분</span>
+        <button class="st-btn small" data-act="lunchmin-inc" aria-label="점심 기본 식사 시간 늘리기">＋</button>
+        <span class="st-hint">10~60분 (기본 20분) · 점심 화면을 처음 열 때와 초기화할 때 이 시간으로 보여 줘요</span>
+      </div>
       <div class="st-row"><span class="st-lab">청소 시간</span>
         <input type="time" class="st-in st-time-in" data-p="schedule.cleaning.start" value="${esc(s.cleaning.start)}"><span class="st-hint">~</span>
         <input type="time" class="st-in st-time-in" data-p="schedule.cleaning.end" value="${esc(s.cleaning.end)}">
@@ -424,7 +459,7 @@ export class SettingsUI {
         <div>
           <div class="st-sec">학생 목록 (번호 이름 · 한 줄에 하나)</div>
           <textarea class="st-in" data-p="students" data-type="students" style="min-height:330px">${esc(studentsToText(d.students))}</textarea>
-          <div class="st-hint">뽑기와 하교 화면에 쓰여요. 실제 반 학생 이름은 TV 공개 파일로 불러오는 걸 권해요.</div>
+          <div class="st-hint">뽑기와 하교 화면에 쓰여요. 이름 뒤에 <b>남</b> 또는 <b>여</b>를 붙이면 ‘성별’ 옵션(균형 유지·같은 성별)이 쓸 수 있어요 — 예: <b>1 김민수 남</b> · <b>2 이서준 (여)</b>. 이름만 있어도 그대로 동작해요. 실제 반 학생 이름은 TV 공개 파일로 불러오는 걸 권해요.</div>
         </div>
         <div>
           <div class="st-sec">하교 구역 (정문 · 돌봄 · 늘봄 · 방과후)</div>
@@ -534,6 +569,7 @@ export class SettingsUI {
       let v = el.value;
       if (type === 'lines') v = linesOf(v, Number(el.dataset.max) || 20);
       else if (type === 'students') v = parseStudentsText(v);
+      else if (type === 'int') { const n = Math.round(Number(v)); if (!Number.isFinite(n)) return; v = clamp(n, 10, 60); }
       else if (type === 'zonemembers') { const zi = Number(el.closest('.st-zone').dataset.zi); this.draft.weekZones[this.day][zi].members = parseZoneMembersText(v); return; }
       else if (type === 'cleanzones') v = parseCleaningZonesText(v);
       this._set(el.dataset.p, v);
@@ -593,6 +629,12 @@ export class SettingsUI {
       return;
     }
     if (act === 'test-chime') { this.onToast('__chime__'); return; }
+    if (act === 'lunchmin-dec' || act === 'lunchmin-inc') {
+      const cur = clamp(Math.round(Number(this._get('schedule.lunchDefault')) || 20), 10, 60);
+      this._set('schedule.lunchDefault', clamp(cur + (act === 'lunchmin-inc' ? 5 : -5), 10, 60));
+      this.render();
+      return;
+    }
     if (act === 'tv-file') { const f = $('#tvFile'); if (f) f.click(); return; }
     if (act === 'tv-paste') {
       const t = $('#tvPaste');
