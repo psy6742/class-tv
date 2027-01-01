@@ -241,5 +241,5 @@ fonts/MapoPeacefullA.woff  icons/  manifest.json  sw.js  .nojekyll
   - (#5 1교시 특별실 5분 전 알람) 08:40·08:54:58엔 아님 → 08:55 자동 전환 · `‘과학실’로`+`안전하게 이동하세요.`(노란 강조)·`1교시 이동`·할 일 숨김·시계 08:55 그대로·알림음 1회(1.5초 뒤·다시 그려도 반복 없음) · 09:00 뒤 수업 집중 화면 · 1교시 일반·2교시 특별실이면 아침 알람 없음(쉬는 시간 5분 전 알람은 기존대로) · 특별실 없는 날·주말 없음 · 12시간제 `오전 8:56` 넘침 0.
   - (#6 점심 기본 식사 시간) 기본 20분 → 점심 20:00 · 설정 [시간표] 입력칸(10~60·number)·`−`/`＋`(5분) · 35분 저장·새로고침 유지·점심 35:00 · 초기화→35:00 · 점심 시간대(12:30) 열면 종료까지 남은 약 30분(기존) → 초기화는 35:00 · 5→10·99→60·60에서 ＋ 눌러도 60.
   - v1.2 저장값 이관(점심 기본 20·pick.gender random·성별 없는 학생 그대로) · 로컬 오류 0 · 옛 v1.2 검증 199개 중 193개 통과(실패 6개는 모두 v1.3에서 바뀐 값 — 버전 1.3.0 · sw v1.3 · v=130 · 도구 10개 · pick에 gender 추가).
-- **라이브 검증**: __LIVE_LINE__
-- 배포: `main`과 `gh-pages`에 같은 커밋을 푸시하고 GitHub Pages `status=built`를 확인했습니다.
+- **라이브 154/154 PASS** (2027-01-01, `https://psy6742.github.io/class-tv/`, `verify_live.json`): 로컬과 같은 154개 항목. 대표 라이브 스크린샷은 `/workspace/downloads/class-tv-v13/live/`에 저장 — `01-dock-tools-order.png`(소음 · 🪧 점수판 · 📝 글씨 · 👩‍🏫 칠판 · 📢 공지) · `02-scoreboard.png` · `03-writing-grid-shapes-draw.png`(칭찬·머리·공부·보고·율 + 점선 도형 + 마우스 선) · `04-lunch-cleanplate-on.png` · `05-pick-gender-balanced.png` · `06-morning-period1-special-5min.png` · `07-settings-lunch-minutes.png`.
+- 배포: `main`과 `gh-pages`에 같은 커밋을 푸시하고 GitHub Pages `status=built`를 확인했습니다. v1.3 기능 커밋은 `dc8df70`, 이어서 이 검증 결과 README 기록 커밋을 같은 방식으로 올렸습니다.
