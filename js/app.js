@@ -10,7 +10,7 @@ import { unlockAudio, chime, BuiltinMelody, tickSound, signalSound, focusBell } 
 import { Chalkboard, CHALK_COLORS } from './chalk.js';
 import { NoiseMeter, NOISE_YEL, NOISE_RED } from './noise.js';
 import { Scoreboard } from './scoreboard.js';
-import { WritingPad, WR_COLS, WR_ROWS } from './writing.js';
+import { WritingPad } from './writing.js';
 import { SettingsUI } from './settings.js';
 
 /* ══════════════ 0. 화면 맞춤(스케일) ══════════════ */
@@ -1960,7 +1960,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=150').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=160').catch(() => {});
     });
   }
 }

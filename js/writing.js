@@ -1,12 +1,15 @@
-/* writing.js — 📝 글씨 (한글 공책 · 가로칸 4~14 조절(기본 10) × 5줄 · 한 칸에 한 글자 · 점선 글자 모양 · 색/굵기 자유 선 그리기)
+/* writing.js — 📝 글씨 (한글 공책 · 가로칸 1~14 조절(기본 10) · 항상 1:1 정사각형 칸 · 줄 수 자동 · 한 칸에 한 글자 · 점선 글자 모양 · 색/굵기 자유 선 그리기)
    격자·캔버스 좌표는 .wr-book 내용 크기(1292×568 설계 px) 기준. #stage 가 통째로 확대·축소돼도 좌표는 그대로다.
    v1.5: 글씨 칸 글꼴 = 강원교육모두체 Bold(CDN @font-face, 파일 번들 없음) · 칸 높이에 맞춰 글씨 크기 자동(약 88% 채움)
-         · 가로칸 수 −/＋(4~14, localStorage) · 글자 모양 점선 색 팔레트(기본 빨강) */
+         · 가로칸 수 −/＋(1~14, localStorage) · 글자 모양 점선 색 팔레트(기본 빨강)
+   v1.6: 칸은 언제나 1:1 정사각형 — 1~4칸은 1줄 고정·네 값 모두 같은 최대 크기, 5~14칸은 줄 수 자동(가용 영역 가운데 정렬)
+         · 글씨·열십자 점선·모양선(굵기·점선 간격)이 칸 크기에 비례해 확대·축소 */
 import { $, $$, clamp } from './util.js';
 
-export const WR_COLS = 10, WR_ROWS = 5;      // 기본 가로칸 · 줄 수
-export const WR_COLS_MIN = 4, WR_COLS_MAX = 14;
-export const WR_W = 1292, WR_H = 568;        // CSS 의 .wr-book 내용 크기와 같아야 한다
+export const WR_COLS = 10;                    // 기본 가로칸
+export const WR_COLS_MIN = 1, WR_COLS_MAX = 14;
+export const WR_W = 1292, WR_H = 568;         // CSS 의 .wr-book 내용 크기와 같아야 한다
+export const WR_GAP = 2;                      // 칸 사이 간격(설계 px)
 const DPR = 2;
 export const WR_COLORS = { red: '#EF5350', blue: '#2F7BE8', green: '#1EA672', purple: '#8A5BE0', black: '#24344A' };
 /* 글자 모양 점선 색 — 기본 빨강 (#E85050) */
@@ -21,6 +24,33 @@ export const WR_SHAPE_ALIAS = { tilted: 'arrow', triTilt: 'arrow', tri: 'mountai
    → 글씨 크기 = 칸 높이 × 0.994 (칸 높이 112px → 약 111px). 칸이 좁아지면(가로칸 ↑) 글자 폭에 맞춰 조금 줄인다. */
 const FONT_H = 0.994, FONT_W = 1.17;
 const STORE_KEY = 'class-tv:writing';
+
+/* 칸 배치 계산 — 언제나 1:1 정사각형(cell × cell)
+   · 1~4칸: 한 줄(rows=1) 고정. 1·2·3·4칸 모두 4칸이 가로에 딱 들어가는 같은 크기
+            cell = floor(min(H, (W - gap*3) / 4)), 그리드는 가로·세로 가운데 정렬.
+   · 5~14칸: cellW = (W - gap*(cols-1)) / cols 로 세로에 들어가는 줄 수
+            rows = max(1, floor((H + gap) / (cellW + gap))) 를 구하고,
+            아래가 크게 비면(남는 높이 > (cellW+gap)*0.40) 한 줄 늘려 채운다(칸이 cellW 의 85% 이상일 때만).
+            칸 크기는 floor(cellW) 또는 floor((H - gap*(rows-1)) / rows) — 가로·세로가 같은 정사각형. */
+export function writingLayout(cols, W = WR_W, H = WR_H, gap = WR_GAP) {
+  const num = Number(cols);
+  const c = clamp(Number.isFinite(num) ? Math.round(num) : WR_COLS, WR_COLS_MIN, WR_COLS_MAX);
+  if (c <= 4) {
+    const cell = Math.floor(Math.min(H, (W - gap * 3) / 4));
+    return { cols: c, rows: 1, cell, gap, w: c * cell + gap * (c - 1), h: cell };
+  }
+  const cellW = (W - gap * (c - 1)) / c;
+  const fit = Math.max(1, Math.floor((H + gap) / (cellW + gap)));
+  let rows = fit, cell = Math.floor(cellW);
+  const leftover = H - (fit * cellW + gap * (fit - 1));
+  if (leftover > (cellW + gap) * 0.40) {
+    const next = fit + 1;
+    const cand = Math.floor((H - gap * (next - 1)) / next);
+    if (cand >= cellW * 0.85) { rows = next; cell = cand; }
+  }
+  while (rows > 1 && rows * cell + gap * (rows - 1) > H) rows -= 1;
+  return { cols: c, rows, cell, gap, w: c * cell + gap * (c - 1), h: rows * cell + gap * (rows - 1) };
+}
 
 function normShape(shape) {
   const s = String(shape == null ? '' : shape);
@@ -53,8 +83,10 @@ export class WritingPad {
     this.cols = WR_COLS;
     this.shapeColor = 'red';
     this._loadState();
+    this.geom = writingLayout(this.cols);
+    this.rows = this.geom.rows;
 
-    const N = this.cols * WR_ROWS;
+    const N = this.cols * this.rows;
     this.text = '';
     this.cellChars = new Array(N).fill('');
     this.cellOrd = new Array(N).fill(-1);
@@ -101,11 +133,19 @@ export class WritingPad {
 
   _buildGrid() {
     const grid = this.grid;
+    this.geom = writingLayout(this.cols);
+    this.rows = this.geom.rows;
+    const G = this.geom;
     grid.style.setProperty('--wr-cols', String(this.cols));
-    grid.style.setProperty('--wr-rows', String(WR_ROWS));
+    grid.style.setProperty('--wr-rows', String(this.rows));
+    grid.style.setProperty('--wr-cell', G.cell + 'px');
+    grid.style.setProperty('--wr-gw', G.w + 'px');
+    grid.style.setProperty('--wr-gh', G.h + 'px');
     let html = '';
-    for (let i = 0; i < this.cols * WR_ROWS; i++) {
-      html += `<div class="wr-cell" data-i="${i}" data-row="${Math.floor(i / this.cols)}" data-col="${i % this.cols}"><svg class="wr-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><span class="wr-ch" data-ch="${i}"></span></div>`;
+    for (let i = 0; i < this.cols * this.rows; i++) {
+      html += `<div class="wr-cell" data-i="${i}" data-row="${Math.floor(i / this.cols)}" data-col="${i % this.cols}">`
+        + `<svg class="wr-cross-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="50" y1="8" x2="50" y2="92"/><line x1="8" y1="50" x2="92" y2="50"/></svg>`
+        + `<svg class="wr-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><span class="wr-ch" data-ch="${i}"></span></div>`;
     }
     grid.innerHTML = html;
     this.cells = $$('#wrGrid .wr-cell');
@@ -124,7 +164,7 @@ export class WritingPad {
     $$('#wrShapeColors .wr-scolor').forEach(btn => btn.addEventListener('click', () => this.setShapeColor(btn.dataset.scolor)));
     $('#wrClearText').addEventListener('click', () => { this.setText(''); this.input.focus(); });
 
-    // 가로칸 수 − / ＋ (4~14칸)
+    // 가로칸 수 − / ＋ (1~14칸)
     const minus = $('#wrColMinus'), plus = $('#wrColPlus');
     if (minus) minus.addEventListener('click', () => this.setCols(this.cols - 1));
     if (plus) plus.addEventListener('click', () => this.setCols(this.cols + 1));
@@ -168,16 +208,18 @@ export class WritingPad {
     $$('#wrShapeColors .wr-scolor').forEach(b => b.classList.toggle('on', b.dataset.scolor === this.shapeColor));
   }
 
-  /* ───────── 가로칸 수 (4~14칸 · 기본 10칸) ───────── */
+  /* ───────── 가로칸 수 (1~14칸 · 기본 10칸) ───────── */
   setCols(n) {
-    const next = clamp(Math.round(Number(n) || WR_COLS), WR_COLS_MIN, WR_COLS_MAX);
+    const num = Number(n);
+    const next = clamp(Number.isFinite(num) ? Math.round(num) : WR_COLS, WR_COLS_MIN, WR_COLS_MAX);
     if (next === this.cols) { this._updateColUI(); return this.cols; }
 
     // 옛 글자 배치에서 칸마다 ‘몇 번째 글자’인지 구해, 글자 순번이 같은 새 칸으로 도형·색을 옮긴다.
     // (칸 수를 줄여 없어진 자리의 도형은 조용히 빠지고, 빈 칸에 찍어 둔 도형은 같은 자리에 남는다.)
-    const oldMap = this._mapText(this.text, this.cols);
-    const newMap = this._mapText(this.text, next);
-    const newN = next * WR_ROWS;
+    const newGeom = writingLayout(next);
+    const oldMap = this._mapText(this.text, this.cols, this.rows);
+    const newMap = this._mapText(this.text, next, newGeom.rows);
+    const newN = next * newGeom.rows;
     const inv = new Map();
     for (let j = 0; j < newMap.N; j++) if (newMap.ord[j] >= 0) inv.set(newMap.ord[j], j);
     const remap = new Array(newN).fill(null);
@@ -191,6 +233,8 @@ export class WritingPad {
     }
 
     this.cols = next;
+    this.geom = newGeom;
+    this.rows = newGeom.rows;
     this.shapes = new Array(newN).fill('none');
     this.shapeColors = new Array(newN).fill(null);
     for (let j = 0; j < newN; j++) if (remap[j]) { this.shapes[j] = remap[j].shape; this.shapeColors[j] = remap[j].color; }
@@ -205,17 +249,17 @@ export class WritingPad {
 
   /* ───────── 글자 (한 칸에 한 글자) ───────── */
   /* text 를 cols 열 공책에 놓았을 때 칸마다 글자(cells)와 ‘몇 번째 글자인지’(ord, 줄바꿈 제외) */
-  _mapText(text, cols) {
-    const N = cols * WR_ROWS;
+  _mapText(text, cols, rows = this.rows) {
+    const N = cols * rows;
     const cells = new Array(N).fill('');
     const ord = new Array(N).fill(-1);
     let row = 0, col = 0, used = 0;
     for (const ch of Array.from(String(text == null ? '' : text))) {
       if (ch === '\r') continue;
-      if (ch === '\n') { row += 1; col = 0; if (row >= WR_ROWS) break; continue; }
+      if (ch === '\n') { row += 1; col = 0; if (row >= rows) break; continue; }
       const o = used;
       used += 1;
-      if (row >= WR_ROWS) continue;                 // 공책 칸을 넘은 글자는 보이지 않음
+      if (row >= rows) continue;                    // 공책 칸을 넘은 글자는 보이지 않음
       const i = row * cols + col;
       cells[i] = ch; ord[i] = o;
       col += 1;
@@ -231,8 +275,8 @@ export class WritingPad {
   }
 
   layout() {
-    const cols = this.cols, N = cols * WR_ROWS;
-    const m = this._mapText(this.text, cols);
+    const cols = this.cols, rows = this.rows, N = cols * rows;
+    const m = this._mapText(this.text, cols, rows);
     this.cellChars = m.cells;
     this.cellOrd = m.ord;
     this.used = m.used;
@@ -256,10 +300,11 @@ export class WritingPad {
   /* 칸 크기에 맞춘 글씨 크기 — 칸 높이의 약 88%를 ‘칭’ 잉크가 채우도록 (칸 높이 112px → 약 111px) */
   _fitFont() {
     if (!this.cells || !this.cells.length) return;
-    const gr = this.grid.getBoundingClientRect();
-    if (!gr.width || !gr.height) return;
-    const k = gr.width / WR_W;                  // 화면 배율(--k)
+    const stage = document.getElementById('stage');
+    const sr = stage ? stage.getBoundingClientRect() : null;
+    const k = (sr && sr.width ? sr.width / 1600 : 1) || 1;   // 화면 배율(--k)
     const cr = this.cells[0].getBoundingClientRect();
+    if (!cr.width || !cr.height) return;
     const cellW = cr.width / k, cellH = cr.height / k;
     const fs = Math.min(cellH * FONT_H, cellW * FONT_W);
     this.fontSize = Math.round(fs * 10) / 10;
@@ -326,6 +371,11 @@ export class WritingPad {
     if (this.shapeTool !== 'none') this.applyShape(i, this.shapeTool);
   }
 
+  deselect() {
+    this.selected = -1;
+    if (this.cells) this.cells.forEach(c => c.classList.remove('sel'));
+  }
+
   /* ───────── 자유 선 그리기 ───────── */
   _pos(e) {
     const r = this.canvas.getBoundingClientRect();
@@ -385,9 +435,16 @@ export class WritingPad {
       return;
     }
     this.cur = null;
-    // 콕 누르면 그 칸 선택 (+ 고른 모양 씌우기) — 지금 가로칸 수 기준
-    const col = clamp(Math.floor(d.x / (WR_W / this.cols)), 0, this.cols - 1);
-    const row = clamp(Math.floor(d.y / (WR_H / WR_ROWS)), 0, WR_ROWS - 1);
+    // 콕 누르면 그 칸 선택 (+ 고른 모양 씌우기) — 가운데 정렬된 정사각형 격자의 실제 위치 기준
+    const gr = this.grid.getBoundingClientRect();
+    const sr = document.getElementById('stage').getBoundingClientRect();
+    const k = (sr.width / 1600) || 1;
+    if (!gr.width || !gr.height) return;
+    const gx = (e.clientX - gr.left) / k, gy = (e.clientY - gr.top) / k;
+    const G = this.geom;
+    if (gx < 0 || gy < 0 || gx >= G.w || gy >= G.h) { this.deselect(); return; }
+    const col = clamp(Math.floor(gx / (G.cell + G.gap)), 0, this.cols - 1);
+    const row = clamp(Math.floor(gy / (G.cell + G.gap)), 0, this.rows - 1);
     this.selectCell(row * this.cols + col);
   }
 
@@ -436,10 +493,11 @@ export class WritingPad {
 
   /** 테스트·디버그용 요약 */
   state() {
-    const N = this.cols * WR_ROWS;
+    const N = this.cols * this.rows;
     return {
       text: this.text, used: this.used,
-      cols: this.cols, rows: WR_ROWS, total: N, minCols: WR_COLS_MIN, maxCols: WR_COLS_MAX,
+      cols: this.cols, rows: this.rows, total: N, minCols: WR_COLS_MIN, maxCols: WR_COLS_MAX,
+      cell: this.geom.cell, gap: this.geom.gap, gridW: this.geom.w, gridH: this.geom.h,
       cells: this.cellChars.slice(),
       shapes: this.shapes.slice(),
       shapeColors: this.shapeColors.slice(),
