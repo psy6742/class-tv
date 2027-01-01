@@ -244,16 +244,22 @@ fonts/MapoPeacefullA.woff  icons/  manifest.json  sw.js  .nojekyll
 
 ## 8. 검증 (Playwright)
 
-`python3 /workspace/work-class-tv/verify_v15.py local | live` — 결과 요약은 `downloads/class-tv-v15/verify_local.json` · `verify_live.json`, 대표 스크린샷은 `downloads/class-tv-v15/local/` · `live/`.
+`python3 /workspace/work-class-tv/verify_v16.py local | live` — 결과 요약은 `downloads/class-tv-v16/verify_local.json` · `verify_live.json`, 대표 스크린샷은 `downloads/class-tv-v16/local/` · `live/`.
 
-- **로컬 199/199 PASS** (2027-01-01, `1600×900` · `1280×720` · `1920×1080` · `1280×800`): 콘솔·페이지 오류·4xx 0, 화면 15종 + 파이·스톱워치·디지털 시계 넘침·잘림·스크롤 0, 도구 팝업 10개 화면 안.
-  - (v1.5 ① 강원교육모두체 Bold) `.wr-ch` 계산 글꼴 `GangwonModu, Mapo, sans-serif` · 굵기 `700` — 다른 UI(`body`·도크)는 마포한아름 그대로 · `@font-face` 는 눈누 jsDelivr 공식 CDN URL(`…/noonfonts_2201-2@1.0/GangwonEdu_OTFBoldA.woff`, 700 · swap) 하나뿐이고 `fonts/` 에는 `MapoPeacefullA.woff` 만 있음(강원 폰트 파일 번들 0) · `style.css` 의 `@font-face` 2개(Mapo + GangwonModu) · CDN URL 실제 HTTP 200(`font/woff`, 1,349,252 bytes, CORS `*`) · `document.fonts.status === "loaded"` · `document.fonts.check('700 100px GangwonModu', '칭찬머리공부보고')` true · 로드된 글꼴 `GangwonModu|700|loaded` · 캔버스 100px 글자폭이 Mapo·sans-serif·serif 와 달라 폴백 아님 · **글씨 크기 111.3px**(칸 127.4×112px 기준 108~112px) · 실제 픽셀 ‘칭’ 잉크 **98px / 112px = 87.5%** · 위/아래 여백 7px/7px 광학 중앙 · 가로 여백 28/32px.
-  - (v1.5 ② 가로칸 수) 기본 10칸(50칸 · `10`) · `−` 한 번 → 9칸(45칸 · `6 / 45칸`, 열 9개, 라마바 9~11칸, 화살표가 ‘라’를 따라 10→9칸) · 최소 4칸(20칸 · 6 / 20칸 · `−` 비활성 · 더 눌러도 4칸) · `＋` 로 6칸(30칸 · 6 / 30칸) · 12칸(60칸 · 6 / 60칸 · 111.3px) · 최대 14칸(70칸 · 6 / 70칸 · `＋` 비활성 · 105.8px 로 자동 축소 · ‘공’ 글자 폭 87px ≤ 칸 90.4px) · 4·6·12·14칸 모두 넘침·잘림·스크롤 0 · `localStorage` `class-tv:writing` `{"cols":14,"shapeColor":"red"}` 저장 · 새로고침 뒤에도 14칸(70칸 · `0 / 70칸` · 105.8px) 유지 · 1280×720 14칸도 넘침 0.
-  - (v1.5 ③ 점선 색) 팔레트 6종 순서 `빨강(기본)·파랑·초록·보라·검정·하늘`(기본 선택 빨강 하나 · 6색 모두 다름 · 빨강 `#E85050` = `rgb(232, 80, 80)`) · 색을 고르지 않고 찍은 4종 도형 모두 빨간 점선 · 파랑 선택 뒤 새로 찍은 칸(20,21)은 `rgb(47, 123, 232)` 이고 먼저 찍은 0번 칸은 빨강 유지 · 고른 칸(0번)에 도형이 있으면 초록을 고르는 즉시 그 칸이 `rgb(30, 166, 114)` 로 바뀌고 다음 22번 칸도 초록 · 보라 `rgb(138, 91, 224)` · 검정 `rgb(36, 52, 74)` · 하늘 `rgb(56, 168, 232)` 도 실제 적용 · `class-tv:writing` 에 `shapeColor` 저장.
-  - (v1.4 유지) 글자 모양 버튼 5개 `화살표 · 산 · 네모 · 다이아몬드 · 없음` · 화살표 `<polyline>` 3점 열린 두 변 · 산 `<polyline>` 3점 열린 두 변 · 네모 `<rect>` · 다이아몬드 `<polygon>` 4점 · 옛 이름 매핑(`tilted`/`triTilt`→arrow · `tri`/`triUp`→mountain · `hex`→none) · 격자·한 칸 한 글자 입력·자유 선 그리기·되돌리기·선 지우기 그대로.
-  - 점수판 · 점심 🌟 다 먹는 날 · 뽑기 성별 옵션 · 1교시 특별실 5분 전 알람 · 점심 기본 식사 시간 · v1.2 저장값 이관(`v 1.5.0`) 모두 통과.
-- **라이브 198/198 PASS** (2027-01-01, `https://psy6742.github.io/class-tv/`, `verify_live.json`): 로컬과 같은 항목(로컬 전용 `fonts/` 폴더 검사 1개 제외) — `1600×900` · `1280×720` 넘침·잘림·오류·4xx 0. 대표 라이브 스크린샷:
-  - `/workspace/downloads/class-tv-v15/live/01-writing-gangwon-red-10cols.png` — 기본 10칸 + 강원교육모두체 Bold + 빨간 점선(칭찬=네모 · 머리=화살표 `<` · 공부=다이아몬드 · 보고=산 `∧`)
-  - `/workspace/downloads/class-tv-v15/live/02-writing-6cols-big.png` — `−` 로 6칸으로 줄인 모습(칸 30개 · 큰 칸 · 강원교육모두체)
-  - `/workspace/downloads/class-tv-v15/live/03-writing-shape-colors.png` — 점선 색 바꾸기(빨강 기본 · 파랑 · 초록 · 보라 · 하늘 · 검정)
-- 배포: `main`과 `gh-pages`에 같은 커밋을 푸시하고 GitHub Pages `status=built`를 확인했습니다. v1.5 기능 커밋은 `6cc310b`, 이어서 이 검증 결과 README 기록 커밋을 같은 방식으로 올렸습니다.
+- **로컬 334/334 PASS** (2027-01-01, `1600×900` · `1280×720` · `1920×1080`): 콘솔·페이지 오류·4xx 0, 화면 15종 넘침·잘림·스크롤 0, 도구 팝업 10개 화면 안.
+  - (v1.6 정사각형 칸 전 구간) `1600×900`에서 1~14칸 모두 실측 — 모든 칸 `|w−h| = 0px`(최대 오차 0px, 기준 ≤1px) · 그리드 가로·세로 가운데 정렬(책 중심 800·516과의 차 ≤0.5px) · 툴바·도크 겹침 0 · 스크롤 0 · 글자 가로 넘침 0.
+    - 1~4칸: 1줄 고정 · 1·2·3·4칸 모두 **321×321px 동일**(0px 오차) · 글씨 319.1px · 총 1·2·3·4칸.
+    - 5칸 2줄 256px(10칸) · 6칸 3줄 188px(18칸) · 7칸 3줄 182px(21칸) · 8칸 4줄 140px(32칸) · 9칸 4줄 140px(36칸) · **10칸 5줄 112px(50칸, 기본)** · 11칸 5줄 112px(55칸) · 12칸 5줄 105px(60칸) · 13칸 6줄 93px(78칸) · 14칸 6줄 90px(84칸).
+  - (v1.6 비례) 칸 321→188→112→90px에 따라 글씨 319.1→186.9→111.3→89.5px(칸×0.994) · 모양선 굵기 8.03→4.70→2.80→2.25px(viewBox `stroke-width 2.5`, 점선 `6.25 5.35`, `vector-effect: none`) · 열십자 점선 5.78→3.38→2.02→1.62px(viewBox `stroke-width 1.8`, `0.1 4.2`) · 전 구간 빨강 `#E85050` · 10칸 ‘칭’ 잉크 98/112px = 87.5% · 위/아래 여백 7/7px · 가로 여백 20/24px.
+  - (v1.6 조작·저장) `−` 10→9칸(4줄 36칸 · `6 / 36칸` · 화살표가 ‘라’를 따라 10→9칸으로 이동) · `−`로 4칸(1줄 321px · `6 / 4칸` 빨강 · 네모(가)·화살표(라) 유지) · 1칸(1줄 321px · `6 / 1칸` · `−` 비활성·더 눌러도 1칸) · `＋`로 6·10·12·14칸(각 3·5·5·6줄 · 186.9/111.3/104.4/89.5px) · 14칸에서 `＋` 비활성·유지 · 6칸(3줄) 가운데 격자에서 칸 중심 클릭 → 0·5·6·17 선택 · 격자 밖 흰 여백 클릭 → 선택 해제(−1) · 6→14칸 바꿔도 캔버스 선 같은 공책 좌표에 유지 · `class-tv:writing` `{cols:14}` 저장·새로고침 유지(6줄 84칸 · `0 / 84칸` · 89.5px) · 복원 클램핑 `99→14` · `0→1` · `-5→1` · `4→4`.
+  - (v1.6 해상도) `1280×720`·`1920×1080`의 1·4·6·10·14칸 모두 화면 px `|w−h| = 0px` · 각 줄 수·칸 크기 동일 · 가운데 정렬 · 도크 겹침 0 · 스크롤 0 · 모양선 `vector-effect: none`.
+  - (v1.5 유지) 강원교육모두체 Bold CDN `@font-face` 1개(저장소 글꼴 파일은 `MapoPeacefullA.woff` 하나뿐 · 다른 글꼴 파일 검색 0) · 폴백 아님 · 점선 색 6종(빨강 기본 #E85050) · 도형 4종+없음(화살표 `<`·산 `∧` 열린 두 변) · 옛 이름 매핑 · 한 칸 한 글자·Enter·Backspace·칸 초과 표시(10칸 50칸 기준 `55 / 50칸`) · 자유 선 그리기(파랑·굵기 8)·되돌리기·선 지우기.
+  - 점수판 · 점심 🌟 다 먹는 날 · 뽑기 성별 옵션 · 1교시 특별실 5분 전 알람 · 점심 기본 식사 시간 · v1.2 저장값 이관(`v 1.6.0`) 모두 통과.
+- **라이브 332/332 PASS** (2027-01-01, `https://psy6742.github.io/class-tv/`, `verify_live.json`): 로컬과 같은 항목(로컬 전용 `fonts/` 폴더·저장소 글꼴 검사 2개 제외) — `1600×900` · `1280×720` · `1920×1080` 넘침·잘림·오류·4xx 0. 대표 라이브 스크린샷(`/workspace/downloads/class-tv-v16/live/`):
+  - `01-writing-1col-same.png` — 1칸(321px 정사각형 1줄 · ‘가’ · 네모)
+  - `02-writing-2cols-same.png` — 2칸(1칸과 같은 321px · ‘칭찬’ · 네모)
+  - `03-writing-4cols-same.png` — 4칸(같은 321px 1줄 · ‘칭찬머리’ · 네모·화살표)
+  - `04-writing-6cols-square.png` — 6칸(3줄 188px 정사각형 · 도형 혼합)
+  - `05-writing-10cols-default.png` — 10칸 기본(5줄 112px · ‘칭찬머리공부보고’ · 네모/화살표/다이아몬드/산)
+  - `06-writing-14cols-square.png` — 14칸(6줄 90px · 작은 정사각형 여러 줄)
+- 배포: `main`과 `gh-pages`에 같은 커밋을 푸시하고 GitHub Pages `status=built`를 확인했습니다. v1.6 기능 커밋은 `4bf877a`, 이어서 이 검증 결과 README 기록 커밋을 같은 방식으로 올렸습니다.
