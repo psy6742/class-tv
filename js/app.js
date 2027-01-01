@@ -1960,7 +1960,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=130').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=140').catch(() => {});
     });
   }
 }

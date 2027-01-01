@@ -6,14 +6,25 @@ export const WR_COLS = 10, WR_ROWS = 5;
 export const WR_W = 1292, WR_H = 568;      // CSS 의 .wr-book 내용 크기와 같아야 한다
 const DPR = 2;
 export const WR_COLORS = { red: '#EF5350', blue: '#2F7BE8', green: '#1EA672', purple: '#8A5BE0', black: '#24344A' };
-export const WR_SHAPE_NAMES = { square: '네모형', triTilt: '기울인 세모', triUp: '바른 세모', diamond: '마름모', hex: '육각형', none: '없음' };
-/* 글자 모양 점선 도형 — 교과서 ‘글자 모양에 맞게 쓰기’ 표 참고 (viewBox 0 0 100 100) */
+export const WR_SHAPE_NAMES = { arrow: '화살표', mountain: '산', square: '네모', diamond: '다이아몬드', none: '없음' };
+/* v1.3에 있던 옛 이름(tilted/triTilt, tri/triUp, hex)이 남아 있어도 안전하게 새 이름으로 옮긴다.
+   hex(육각형)는 없앤 도형이라 ‘없음’으로 → 모양이 지워진다. */
+export const WR_SHAPE_ALIAS = { tilted: 'arrow', triTilt: 'arrow', tri: 'mountain', triUp: 'mountain', hex: 'none' };
+function normShape(shape) {
+  const s = String(shape == null ? '' : shape);
+  if (s in WR_SHAPE_NAMES) return s;
+  if (s in WR_SHAPE_ALIAS) return WR_SHAPE_ALIAS[s];
+  return null;
+}
+/* 글자 모양 점선 도형 — 교과서 ‘글자 모양에 맞게 쓰기’ 표 참고 (viewBox 0 0 100 100)
+   · 화살표 = 대칭 `<` (오른쪽 위 → 왼쪽 정가운데 → 오른쪽 아래, 닫는 세로 선 없음)
+   · 산 = 대칭 `∧` (왼쪽 아래 → 위 정가운데 → 오른쪽 아래, 바닥 가로선 없음)
+   · 점선은 CSS(.wr-shape-svg *)가 그리고, 여기서는 선 모양(열린 두 변)만 정한다 */
 const SHAPE_SVG = {
+  arrow: '<polyline points="92,6 8,50 92,94"/>',
+  mountain: '<polyline points="8,94 50,6 92,94"/>',
   square: '<rect x="7" y="7" width="86" height="86" rx="3"/>',
-  triTilt: '<polygon points="58,5 96,93 8,74"/>',
-  triUp: '<polygon points="50,5 95,94 5,94"/>',
   diamond: '<polygon points="50,4 96,50 50,96 4,50"/>',
-  hex: '<polygon points="50,4 93,27 93,73 50,96 7,73 7,27"/>',
 };
 
 export class WritingPad {
@@ -133,19 +144,21 @@ export class WritingPad {
        이미 다른 모양이 있으면 모양만 바꾼다 (이어서 칸을 누를 때 앞 칸을 덮어쓰지 않도록)
      · ‘없음’은 지금 고른 칸의 모양을 지운다 */
   setShapeTool(shape) {
-    if (!(shape in WR_SHAPE_NAMES)) return;
-    this.shapeTool = shape;
-    $$('#wrShapes .wr-shape').forEach(b => b.classList.toggle('on', b.dataset.shape === shape));
+    const s = normShape(shape);
+    if (!s) return;
+    this.shapeTool = s;
+    $$('#wrShapes .wr-shape').forEach(b => b.classList.toggle('on', b.dataset.shape === s));
     if (this.selected < 0) return;
-    if (shape === 'none' || this.shapes[this.selected] === 'none') this.applyShape(this.selected, shape);
+    if (s === 'none' || this.shapes[this.selected] === 'none') this.applyShape(this.selected, s);
   }
 
   applyShape(i, shape) {
-    if (i < 0 || i >= this.shapes.length || !(shape in WR_SHAPE_NAMES)) return;
-    this.shapes[i] = shape;
+    const s = normShape(shape);
+    if (i < 0 || i >= this.shapes.length || !s) return;
+    this.shapes[i] = s;
     const svg = this.svgEls[i];
-    svg.innerHTML = shape === 'none' ? '' : SHAPE_SVG[shape];
-    this.cells[i].dataset.shape = shape;
+    svg.innerHTML = s === 'none' ? '' : SHAPE_SVG[s];
+    this.cells[i].dataset.shape = s;
   }
 
   selectCell(i) {
