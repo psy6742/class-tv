@@ -207,4 +207,5 @@ fonts/MapoPeacefullA.woff  icons/  manifest.json  sw.js  .nojekyll
   - 바탕 테마: 기본/계절 자동·강제 4계절·1월 자동 겨울·밝은 화면 11종 배경·장식 숨김·수업/칠판 제외·넘침 0,
   - 도구 시계: 아날로그 1~12·60눈금·시/분/초침 실제 시각 각도(±3°)·1.15초 진행·디지털 HH:MM:SS(≥200px)·오전/오후·날짜·모드 저장·1600×900/1280×720 넘침 0.
 - **Apps Script v5(갱신) 스니펫 17/17 PASS** (`/workspace/work-class-tv/check_v5_11.py`): 가짜 DriveApp으로 문법·`tv_save`→`action=tv` 왕복·화이트리스트(전화·출결·상담·메모 제거)·코드 인증·**요일별 하교(dismissalByDay/월~금 키) 통과·빠진 요일 채움·예전 형식 호환**.
-- **라이브**: `verify_live.json` 참고 — 아래 절 참고(검증 후 기록). 대표 라이브 스크린샷은 `/workspace/downloads/class-tv-v11/live/`에 저장.
+- **라이브 178/178 PASS** (2027-01-01, `https://psy6742.github.io/class-tv/`, `verify_live.json`): 로컬과 같은 178개 항목. 대표 라이브 스크린샷은 `/workspace/downloads/class-tv-v11/live/`에 저장(`01-morning-winter` · `02-dock-menus` · `03-cleaning-off-center` · `04-stopwatch-laps` · `05-pick-questionmark` · `06-signal-centered` · `07-noise-cat-A-sleep` · `07b-noise-cat-A-awake` · `08-dismissal-tomorrow-big` · `08b-dismissal-places-off` · `09-settings-timetable-leave` · `10-tool-clock-analog` · `10b-tool-clock-digital`).
+- 배포: `main`과 `gh-pages`에 같은 커밋을 푸시하고 GitHub Pages `status=built`를 확인했습니다.
