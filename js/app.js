@@ -1960,7 +1960,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=140').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=150').catch(() => {});
     });
   }
 }
@@ -1996,7 +1996,9 @@ window.CTV = {
     state: () => (writingPad ? writingPad.state() : null),
     setText: (t) => writingPad && writingPad.setText(t),
     shape: (s) => writingPad && writingPad.setShapeTool(s),
-    applyShape: (i, s) => writingPad && writingPad.applyShape(i, s),
+    applyShape: (i, s, c) => writingPad && writingPad.applyShape(i, s, c),
+    cols: (n) => writingPad && writingPad.setCols(n),
+    shapeColor: (c) => writingPad && writingPad.setShapeColor(c),
     select: (i) => writingPad && writingPad.selectCell(i),
     undo: () => writingPad && writingPad.undo(),
     clearLines: () => writingPad && writingPad.clearLines(),

@@ -1,21 +1,34 @@
-/* writing.js — 📝 글씨 (한글 공책 10칸 × 5줄 · 한 칸에 한 글자 · 점선 글자 모양 · 색/굵기 자유 선 그리기)
-   격자·캔버스 좌표는 .wr-book 내용 크기(1292×568 설계 px) 기준. #stage 가 통째로 확대·축소돼도 좌표는 그대로다. */
+/* writing.js — 📝 글씨 (한글 공책 · 가로칸 4~14 조절(기본 10) × 5줄 · 한 칸에 한 글자 · 점선 글자 모양 · 색/굵기 자유 선 그리기)
+   격자·캔버스 좌표는 .wr-book 내용 크기(1292×568 설계 px) 기준. #stage 가 통째로 확대·축소돼도 좌표는 그대로다.
+   v1.5: 글씨 칸 글꼴 = 강원교육모두체 Bold(CDN @font-face, 파일 번들 없음) · 칸 높이에 맞춰 글씨 크기 자동(약 88% 채움)
+         · 가로칸 수 −/＋(4~14, localStorage) · 글자 모양 점선 색 팔레트(기본 빨강) */
 import { $, $$, clamp } from './util.js';
 
-export const WR_COLS = 10, WR_ROWS = 5;
-export const WR_W = 1292, WR_H = 568;      // CSS 의 .wr-book 내용 크기와 같아야 한다
+export const WR_COLS = 10, WR_ROWS = 5;      // 기본 가로칸 · 줄 수
+export const WR_COLS_MIN = 4, WR_COLS_MAX = 14;
+export const WR_W = 1292, WR_H = 568;        // CSS 의 .wr-book 내용 크기와 같아야 한다
 const DPR = 2;
 export const WR_COLORS = { red: '#EF5350', blue: '#2F7BE8', green: '#1EA672', purple: '#8A5BE0', black: '#24344A' };
+/* 글자 모양 점선 색 — 기본 빨강 (#E85050) */
+export const WR_SHAPE_COLORS = { red: '#E85050', blue: '#2F7BE8', green: '#1EA672', purple: '#8A5BE0', black: '#24344A', sky: '#38A8E8' };
+export const WR_SHAPE_COLOR_NAMES = { red: '빨강', blue: '파랑', green: '초록', purple: '보라', black: '검정', sky: '하늘' };
 export const WR_SHAPE_NAMES = { arrow: '화살표', mountain: '산', square: '네모', diamond: '다이아몬드', none: '없음' };
 /* v1.3에 있던 옛 이름(tilted/triTilt, tri/triUp, hex)이 남아 있어도 안전하게 새 이름으로 옮긴다.
    hex(육각형)는 없앤 도형이라 ‘없음’으로 → 모양이 지워진다. */
 export const WR_SHAPE_ALIAS = { tilted: 'arrow', triTilt: 'arrow', tri: 'mountain', triUp: 'mountain', hex: 'none' };
+
+/* 강원교육모두체 Bold(눈누 공식 CDN) — 칸 높이 168px에서 글씨 167px일 때 ‘칭’ 세로 잉크가 147px(87.5%)로 측정됐다.
+   → 글씨 크기 = 칸 높이 × 0.994 (칸 높이 112px → 약 111px). 칸이 좁아지면(가로칸 ↑) 글자 폭에 맞춰 조금 줄인다. */
+const FONT_H = 0.994, FONT_W = 1.17;
+const STORE_KEY = 'class-tv:writing';
+
 function normShape(shape) {
   const s = String(shape == null ? '' : shape);
   if (s in WR_SHAPE_NAMES) return s;
   if (s in WR_SHAPE_ALIAS) return WR_SHAPE_ALIAS[s];
   return null;
 }
+
 /* 글자 모양 점선 도형 — 교과서 ‘글자 모양에 맞게 쓰기’ 표 참고 (viewBox 0 0 100 100)
    · 화살표 = 대칭 `<` (오른쪽 위 → 왼쪽 정가운데 → 오른쪽 아래, 닫는 세로 선 없음)
    · 산 = 대칭 `∧` (왼쪽 아래 → 위 정가운데 → 오른쪽 아래, 바닥 가로선 없음)
@@ -30,20 +43,29 @@ const SHAPE_SVG = {
 export class WritingPad {
   constructor() {
     this.input = $('#wrInput');
+    this.grid = $('#wrGrid');
     this.canvas = $('#wrCanvas');
     this.ctx = this.canvas.getContext('2d');
     this.canvas.width = WR_W * DPR;
     this.canvas.height = WR_H * DPR;
     this.ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
+    this.cols = WR_COLS;
+    this.shapeColor = 'red';
+    this._loadState();
+
+    const N = this.cols * WR_ROWS;
     this.text = '';
-    this.cellChars = new Array(WR_COLS * WR_ROWS).fill('');
+    this.cellChars = new Array(N).fill('');
+    this.cellOrd = new Array(N).fill(-1);
     this.used = 0;
-    this.shapes = new Array(WR_COLS * WR_ROWS).fill('none');
+    this.shapes = new Array(N).fill('none');
+    this.shapeColors = new Array(N).fill(null);
     this.selected = -1;
     this.shapeTool = 'none';           // 지금 칸을 누르면 씌울 모양
     this.color = 'red';
     this.size = 5;
+    this.fontSize = 111;
     this.strokes = [];
     this.cur = null;
     this.down = null;
@@ -51,19 +73,45 @@ export class WritingPad {
     this._buildGrid();
     this._bind();
     this._updateSizeDot();
+    this._updateColUI();
+    this._updateShapeColorUI();
     this.layout();
+    this._fitFont();
+    // 강원교육모두체를 미리 받아 둔다(첫 글자에서 바로 보이도록)
+    try { if (document.fonts && document.fonts.load) document.fonts.load('700 100px GangwonModu', '칭찬머리공부보고').catch(() => {}); } catch (e) { /* 무시 */ }
+    if (typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver(() => this._fitFont());
+      this._ro.observe(this.grid);
+    }
+    window.addEventListener('resize', () => this._fitFont());
+  }
+
+  /* ───────── 저장 (가로칸 수 · 점선 색) ───────── */
+  _loadState() {
+    try {
+      const o = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (o && o.cols != null && Number.isFinite(Number(o.cols))) this.cols = clamp(Math.round(Number(o.cols)), WR_COLS_MIN, WR_COLS_MAX);
+      if (o && typeof o.shapeColor === 'string' && (o.shapeColor in WR_SHAPE_COLORS)) this.shapeColor = o.shapeColor;
+    } catch (e) { /* 손상된 저장값은 기본값으로 */ }
+  }
+
+  _saveState() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ cols: this.cols, shapeColor: this.shapeColor })); } catch (e) { /* 무시 */ }
   }
 
   _buildGrid() {
-    const grid = $('#wrGrid');
+    const grid = this.grid;
+    grid.style.setProperty('--wr-cols', String(this.cols));
+    grid.style.setProperty('--wr-rows', String(WR_ROWS));
     let html = '';
-    for (let i = 0; i < WR_COLS * WR_ROWS; i++) {
-      html += `<div class="wr-cell" data-i="${i}" data-row="${Math.floor(i / WR_COLS)}" data-col="${i % WR_COLS}"><svg class="wr-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><span class="wr-ch" data-ch="${i}"></span></div>`;
+    for (let i = 0; i < this.cols * WR_ROWS; i++) {
+      html += `<div class="wr-cell" data-i="${i}" data-row="${Math.floor(i / this.cols)}" data-col="${i % this.cols}"><svg class="wr-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><span class="wr-ch" data-ch="${i}"></span></div>`;
     }
     grid.innerHTML = html;
     this.cells = $$('#wrGrid .wr-cell');
     this.chEls = this.cells.map(c => c.querySelector('.wr-ch'));
     this.svgEls = this.cells.map(c => c.querySelector('.wr-shape-svg'));
+    for (let i = 0; i < this.cells.length; i++) this._renderShape(i);
   }
 
   _bind() {
@@ -72,7 +120,14 @@ export class WritingPad {
 
     // 글자 모양 버튼 — 지금 고른 칸에 바로 씌우고, 이어서 누르는 칸에도 같은 모양
     $$('#wrShapes .wr-shape').forEach(btn => btn.addEventListener('click', () => this.setShapeTool(btn.dataset.shape)));
+    // 글자 모양 점선 색 팔레트 (기본 빨강)
+    $$('#wrShapeColors .wr-scolor').forEach(btn => btn.addEventListener('click', () => this.setShapeColor(btn.dataset.scolor)));
     $('#wrClearText').addEventListener('click', () => { this.setText(''); this.input.focus(); });
+
+    // 가로칸 수 − / ＋ (4~14칸)
+    const minus = $('#wrColMinus'), plus = $('#wrColPlus');
+    if (minus) minus.addEventListener('click', () => this.setCols(this.cols - 1));
+    if (plus) plus.addEventListener('click', () => this.setCols(this.cols + 1));
 
     // 선 색 · 굵기 · 되돌리기 · 선 지우기
     $$('#wrColors .wr-color').forEach(btn => btn.addEventListener('click', () => {
@@ -100,7 +155,75 @@ export class WritingPad {
     }
   }
 
+  _updateColUI() {
+    const num = $('#wrColNum');
+    if (num) num.textContent = String(this.cols);
+    const minus = $('#wrColMinus'), plus = $('#wrColPlus');
+    if (minus) minus.disabled = this.cols <= WR_COLS_MIN;
+    if (plus) plus.disabled = this.cols >= WR_COLS_MAX;
+    if (this.grid) this.grid.style.setProperty('--wr-cols', String(this.cols));
+  }
+
+  _updateShapeColorUI() {
+    $$('#wrShapeColors .wr-scolor').forEach(b => b.classList.toggle('on', b.dataset.scolor === this.shapeColor));
+  }
+
+  /* ───────── 가로칸 수 (4~14칸 · 기본 10칸) ───────── */
+  setCols(n) {
+    const next = clamp(Math.round(Number(n) || WR_COLS), WR_COLS_MIN, WR_COLS_MAX);
+    if (next === this.cols) { this._updateColUI(); return this.cols; }
+
+    // 옛 글자 배치에서 칸마다 ‘몇 번째 글자’인지 구해, 글자 순번이 같은 새 칸으로 도형·색을 옮긴다.
+    // (칸 수를 줄여 없어진 자리의 도형은 조용히 빠지고, 빈 칸에 찍어 둔 도형은 같은 자리에 남는다.)
+    const oldMap = this._mapText(this.text, this.cols);
+    const newMap = this._mapText(this.text, next);
+    const newN = next * WR_ROWS;
+    const inv = new Map();
+    for (let j = 0; j < newMap.N; j++) if (newMap.ord[j] >= 0) inv.set(newMap.ord[j], j);
+    const remap = new Array(newN).fill(null);
+    for (let i = 0; i < this.shapes.length; i++) {
+      const s = this.shapes[i];
+      if (!s || s === 'none') continue;
+      const c = this.shapeColors[i] || this.shapeColor;
+      const o = oldMap.ord[i];
+      if (o != null && o >= 0 && inv.has(o)) remap[inv.get(o)] = { shape: s, color: c };
+      else if (i < newN && remap[i] == null) remap[i] = { shape: s, color: c };
+    }
+
+    this.cols = next;
+    this.shapes = new Array(newN).fill('none');
+    this.shapeColors = new Array(newN).fill(null);
+    for (let j = 0; j < newN; j++) if (remap[j]) { this.shapes[j] = remap[j].shape; this.shapeColors[j] = remap[j].color; }
+    this.selected = -1;
+    this._buildGrid();
+    this._updateColUI();
+    this.layout();
+    this._fitFont();
+    this._saveState();
+    return this.cols;
+  }
+
   /* ───────── 글자 (한 칸에 한 글자) ───────── */
+  /* text 를 cols 열 공책에 놓았을 때 칸마다 글자(cells)와 ‘몇 번째 글자인지’(ord, 줄바꿈 제외) */
+  _mapText(text, cols) {
+    const N = cols * WR_ROWS;
+    const cells = new Array(N).fill('');
+    const ord = new Array(N).fill(-1);
+    let row = 0, col = 0, used = 0;
+    for (const ch of Array.from(String(text == null ? '' : text))) {
+      if (ch === '\r') continue;
+      if (ch === '\n') { row += 1; col = 0; if (row >= WR_ROWS) break; continue; }
+      const o = used;
+      used += 1;
+      if (row >= WR_ROWS) continue;                 // 공책 칸을 넘은 글자는 보이지 않음
+      const i = row * cols + col;
+      cells[i] = ch; ord[i] = o;
+      col += 1;
+      if (col >= cols) { col = 0; row += 1; }
+    }
+    return { cells, ord, used, N };
+  }
+
   setText(t) {
     this.text = String(t == null ? '' : t);
     if (this.input.value !== this.text) this.input.value = this.text;
@@ -108,23 +231,15 @@ export class WritingPad {
   }
 
   layout() {
-    const N = WR_COLS * WR_ROWS;
-    const cells = new Array(N).fill('');
-    let row = 0, col = 0, used = 0;
-    for (const ch of Array.from(this.text)) {
-      if (ch === '\r') continue;
-      if (ch === '\n') { row += 1; col = 0; if (row >= WR_ROWS) break; continue; }
-      used += 1;
-      if (row >= WR_ROWS) continue;                 // 공책 50칸을 넘은 글자는 보이지 않음
-      cells[row * WR_COLS + col] = ch;
-      col += 1;
-      if (col >= WR_COLS) { col = 0; row += 1; }
-    }
-    this.cellChars = cells;
-    this.used = used;
+    const cols = this.cols, N = cols * WR_ROWS;
+    const m = this._mapText(this.text, cols);
+    this.cellChars = m.cells;
+    this.cellOrd = m.ord;
+    this.used = m.used;
     for (let i = 0; i < N; i++) {
-      const c = cells[i];
+      const c = m.cells[i];
       const el = this.chEls[i];
+      if (!el) continue;
       const show = c && c !== ' ' ? c : '';
       if (el.textContent !== show) el.textContent = show;
       this.cells[i].classList.toggle('has', !!show);
@@ -133,9 +248,23 @@ export class WritingPad {
     }
     const cnt = $('#wrCount');
     if (cnt) {
-      cnt.textContent = `${used} / ${N}칸`;
-      cnt.classList.toggle('over', used > N);
+      cnt.textContent = `${m.used} / ${N}칸`;
+      cnt.classList.toggle('over', m.used > N);
     }
+  }
+
+  /* 칸 크기에 맞춘 글씨 크기 — 칸 높이의 약 88%를 ‘칭’ 잉크가 채우도록 (칸 높이 112px → 약 111px) */
+  _fitFont() {
+    if (!this.cells || !this.cells.length) return;
+    const gr = this.grid.getBoundingClientRect();
+    if (!gr.width || !gr.height) return;
+    const k = gr.width / WR_W;                  // 화면 배율(--k)
+    const cr = this.cells[0].getBoundingClientRect();
+    const cellW = cr.width / k, cellH = cr.height / k;
+    const fs = Math.min(cellH * FONT_H, cellW * FONT_W);
+    this.fontSize = Math.round(fs * 10) / 10;
+    this.grid.style.setProperty('--wr-fs', this.fontSize + 'px');
+    this.grid.style.setProperty('--wr-dy', (this.fontSize * 0.006).toFixed(2) + 'px');   // 광학 세로 중앙 보정(칭 위/아래 여백 같게, 약 +0.7px)
   }
 
   /* ───────── 글자 모양 점선 도형 ─────────
@@ -152,13 +281,42 @@ export class WritingPad {
     if (s === 'none' || this.shapes[this.selected] === 'none') this.applyShape(this.selected, s);
   }
 
-  applyShape(i, shape) {
+  /* 점선 색 고르기 — 이어서 찍는 도형에 적용하고, 지금 고른 칸에 도형이 있으면 그 칸 색도 바로 바꾼다 */
+  setShapeColor(key) {
+    if (!(key in WR_SHAPE_COLORS)) return false;
+    this.shapeColor = key;
+    this._updateShapeColorUI();
+    if (this.selected >= 0 && this.selected < this.shapes.length && this.shapes[this.selected] !== 'none') {
+      this.shapeColors[this.selected] = key;
+      this._renderShape(this.selected);
+    }
+    this._saveState();
+    return true;
+  }
+
+  applyShape(i, shape, color) {
     const s = normShape(shape);
     if (i < 0 || i >= this.shapes.length || !s) return;
     this.shapes[i] = s;
-    const svg = this.svgEls[i];
+    this.shapeColors[i] = s === 'none' ? null : ((color && (color in WR_SHAPE_COLORS)) ? color : this.shapeColor);
+    this._renderShape(i);
+  }
+
+  _renderShape(i) {
+    const svg = this.svgEls[i], cell = this.cells[i];
+    if (!svg || !cell) return;
+    const s = this.shapes[i] || 'none';
     svg.innerHTML = s === 'none' ? '' : SHAPE_SVG[s];
-    this.cells[i].dataset.shape = s;
+    if (s === 'none') {
+      svg.style.removeProperty('--wr-shape-color');
+      cell.dataset.shape = 'none';
+      cell.dataset.shapecolor = '';
+    } else {
+      const ck = this.shapeColors[i] || this.shapeColor;
+      svg.style.setProperty('--wr-shape-color', WR_SHAPE_COLORS[ck] || WR_SHAPE_COLORS.red);
+      cell.dataset.shape = s;
+      cell.dataset.shapecolor = ck;
+    }
   }
 
   selectCell(i) {
@@ -227,10 +385,10 @@ export class WritingPad {
       return;
     }
     this.cur = null;
-    // 콕 누르면 그 칸 선택 (+ 고른 모양 씌우기)
-    const col = clamp(Math.floor(d.x / (WR_W / WR_COLS)), 0, WR_COLS - 1);
+    // 콕 누르면 그 칸 선택 (+ 고른 모양 씌우기) — 지금 가로칸 수 기준
+    const col = clamp(Math.floor(d.x / (WR_W / this.cols)), 0, this.cols - 1);
     const row = clamp(Math.floor(d.y / (WR_H / WR_ROWS)), 0, WR_ROWS - 1);
-    this.selectCell(row * WR_COLS + col);
+    this.selectCell(row * this.cols + col);
   }
 
   _drawStroke(ctx, s) {
@@ -274,17 +432,20 @@ export class WritingPad {
     this.redraw();
   }
 
-  enter() { /* 화면에 들어올 때 내용은 그대로 둔다 */ }
+  enter() { this._fitFont(); }
 
   /** 테스트·디버그용 요약 */
   state() {
+    const N = this.cols * WR_ROWS;
     return {
       text: this.text, used: this.used,
+      cols: this.cols, rows: WR_ROWS, total: N, minCols: WR_COLS_MIN, maxCols: WR_COLS_MAX,
       cells: this.cellChars.slice(),
       shapes: this.shapes.slice(),
-      shaped: this.shapes.map((s, i) => (s !== 'none' ? { i, shape: s } : null)).filter(Boolean),
-      selected: this.selected, shapeTool: this.shapeTool,
-      color: this.color, size: this.size,
+      shapeColors: this.shapeColors.slice(),
+      shaped: this.shapes.map((s, i) => (s !== 'none' ? { i, shape: s, color: this.shapeColors[i] || this.shapeColor } : null)).filter(Boolean),
+      selected: this.selected, shapeTool: this.shapeTool, shapeColor: this.shapeColor,
+      color: this.color, size: this.size, fontSize: this.fontSize,
       strokes: this.strokes.length,
       strokePts: this.strokes.reduce((a, s) => a + s.pts.length, 0),
       canvas: { w: this.canvas.width, h: this.canvas.height, cw: this.canvas.clientWidth, ch: this.canvas.clientHeight },
