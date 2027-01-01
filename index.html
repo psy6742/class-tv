@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#E7F4FF">
 <title>교실 화면</title>
-<meta name="app-version" content="1.7.0">
+<meta name="app-version" content="1.8.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=170">
+<link rel="stylesheet" href="css/style.css?v=180">
 </head>
 <body data-screen="morning">
 <div id="stage">
@@ -282,9 +282,11 @@
 
     <div class="pk-panel" data-ppanel="group" hidden>
       <div class="pk-bar">
-        <span class="pk-lab">모둠 수</span>
-        <div class="pk-counts" id="pkCounts">
-          <button data-gc="2">2모둠</button><button data-gc="3">3모둠</button><button data-gc="4" class="on">4모둠</button><button data-gc="5">5모둠</button><button data-gc="6">6모둠</button><button data-gc="7">7모둠</button><button data-gc="8">8모둠</button>
+        <div class="pk-step" id="pkCountBar" title="모둠 수 (2~8모둠)">
+          <span class="pk-lab">모둠 수</span>
+          <button class="pk-sbtn" id="pkCountMinus" aria-label="모둠 줄이기" title="모둠 줄이기">−</button>
+          <span class="pk-snum" id="pkCountNum">4</span>
+          <button class="pk-sbtn" id="pkCountPlus" aria-label="모둠 늘리기" title="모둠 늘리기">＋</button>
         </div>
         <div class="pk-gender">
           <span class="pk-lab sub">성별</span>
@@ -293,6 +295,7 @@
           </div>
         </div>
         <button class="bbtn again sm" id="pkGroupGo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>섞기</button>
+        <button class="bbtn race sm" id="pkRaceGo" title="지금 모둠 그대로 순서 정하기 (달리기·레이싱·룰렛)"><span class="pk-em">🏁</span>순서 정하기</button>
       </div>
       <div class="pk-groups" id="pkGroups"></div>
     </div>
@@ -314,6 +317,59 @@
         <button class="bbtn again sm" id="pkPairGo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>짝 섞기</button>
       </div>
       <div class="pk-pairs" id="pkPairs"></div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 🏁 순서 정하기 (모둠 뽑기 → 동물 달리기 · 레이싱 · 룰렛 → 결승! 최종 순서) ═══════════ -->
+  <section class="screen scr-race" id="scr-race">
+    <div class="rc-bg" id="rcBg"></div>
+    <canvas class="rc-trackcv" id="rcTrackCv" aria-hidden="true"></canvas>
+    <div class="rc-runners" id="rcRunners"></div>
+
+    <div class="rc-top">
+      <button class="rc-back" id="rcBack" title="모둠 뽑기로 돌아가기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>모둠 뽑기</button>
+      <div class="rc-title"><span class="rc-em">🏁</span>순서 정하기</div>
+      <div class="rc-right">
+        <div class="rc-themes" id="rcThemes">
+          <button data-theme="animals" class="on"><span class="rc-em">🐾</span>동물 달리기</button>
+          <button data-theme="cars"><span class="rc-em">🏎️</span>레이싱</button>
+          <button data-theme="roulette"><span class="rc-em">🎡</span>룰렛</button>
+        </div>
+        <button class="rc-sound" id="rcSound" aria-pressed="true" title="효과음 켜기·끄기">🔊</button>
+      </div>
+    </div>
+
+    <div class="rc-badge" id="rcBadge"><span class="rc-em">🏁</span><span id="rcBadgeText">6개 모둠 · 동물 달리기</span></div>
+    <div class="rc-live" id="rcLive"><i class="rc-dot"></i><span class="rc-live-t">LIVE</span><span class="rc-live-sep"></span><b id="rcLiveText">출발 준비!</b></div>
+
+    <div class="rc-wheel" id="rcWheelBox" hidden>
+      <canvas id="rcWheel" width="1480" height="1480"></canvas>
+      <div class="rc-pointer" aria-hidden="true"><svg viewBox="0 0 140 132"><defs><linearGradient id="rcPtrG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF6B6B"/><stop offset="1" stop-color="#D3202A"/></linearGradient></defs><path d="M14 20 Q10 6 26 8 L114 8 Q130 6 126 20 L78 112 Q70 128 62 112 Z" fill="url(#rcPtrG)" stroke="#8E1018" stroke-width="5" stroke-linejoin="round"/><path d="M30 22 L56 22 L70 58 Z" fill="rgba(255,255,255,.45)"/></svg></div>
+      <button class="rc-spin" id="rcSpin" title="돌림판 돌리기">돌리기!</button>
+    </div>
+    <div class="rc-board" id="rcBoard" hidden>
+      <div class="rc-board-head"><span class="rc-em">🏆</span>순위</div>
+      <div class="rc-board-list" id="rcBoardList"></div>
+    </div>
+
+    <div class="rc-bottom" id="rcBottom">
+      <div class="rc-msg">
+        <div class="rc-ticker" id="rcTicker"><span class="rc-em">📣</span><span id="rcTickerText">출발! 을 누르면 달리기가 시작돼요!</span></div>
+        <div class="rc-ranks" id="rcRanks"></div>
+      </div>
+      <div class="rc-actions">
+        <button class="rc-btn go" id="rcGo"><span class="rc-em">🏁</span>출발!</button>
+        <button class="rc-btn again" id="rcAgain"><span class="rc-em">🔄</span><span id="rcAgainLabel">다시 뽑기</span></button>
+      </div>
+    </div>
+
+    <div class="rc-result" id="rcResult" hidden>
+      <div class="rc-rtitle"><span class="rc-em">🎉</span>결승! 최종 순서</div>
+      <div class="rc-cards" id="rcCards"></div>
+      <div class="rc-rbtns">
+        <button class="rc-btn retry" id="rcRetry"><span class="rc-em">🔄</span>다시 달리기</button>
+        <button class="rc-btn ghost" id="rcToPick"><span class="rc-rchev">‹</span>모둠 뽑기로 돌아가기</button>
+      </div>
     </div>
   </section>
 
@@ -616,6 +672,6 @@
   <div id="settingsModal" class="modal" hidden></div>
 </div>
 
-<script type="module" src="js/app.js?v=170"></script>
+<script type="module" src="js/app.js?v=180"></script>
 </body>
 </html>

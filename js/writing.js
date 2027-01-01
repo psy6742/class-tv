@@ -5,7 +5,9 @@
    v1.6: 칸은 언제나 1:1 정사각형 — 1~4칸은 1줄 고정·네 값 모두 같은 최대 크기, 5~14칸은 줄 수 자동(가용 영역 가운데 정렬)
          · 글씨·열십자 점선·모양선(굵기·점선 간격)이 칸 크기에 비례해 확대·축소
    v1.7: 문장부호 위치 정렬(. , 좌하단 · ? ! 정중앙) · 직선 따옴표(' ") 자동 여닫음 + 정식 둥근 따옴표(‘ ’ “ ”) 굵은 투명 SVG
-         · 모양 지우기 버튼 · 흰 공책 테두리가 격자에 딱 맞고 가운데 정렬 · 캔버스를 격자 크기에 맞춰 동기화 */
+         · 모양 지우기 버튼 · 흰 공책 테두리가 격자에 딱 맞고 가운데 정렬 · 캔버스를 격자 크기에 맞춰 동기화
+   v1.8: 따옴표(‘ ’ “ ”)는 수동 SVG 를 버리고 강원교육모두체 Bold 의 실제 ‘,’ 글자를 돌려 쓴다
+         (닫는 따옴표 = 좌상단 · 여는 따옴표 = 우상단 · 잉크 중심 180° 회전 · 칸=100 단위 비율 그대로) */
 import { $, $$, clamp } from './util.js';
 
 export const WR_COLS = 10;                    // 기본 가로칸
@@ -30,27 +32,24 @@ const STORE_KEY = 'class-tv:writing';
 const PUNCT_POS = { dot: [0.27, 0.77], comma: [0.27, 0.795], qmark: [0.50, 0.50], excl: [0.50, 0.50] };
 const PUNCT_CHAR = { dot: '.', comma: ',', qmark: '?', excl: '!' };
 
-/* 정식 둥근 따옴표(‘ ’ “ ”) — 강원교육모두체 Bold 와 어울리는 통통하고 둥근 6·9 모양.
-   투명 배경(배경 칠하기 없음) 위에 글자 색(currentColor)과 같은 굵기로 그려 열십자 점선을 가리지 않는다.
-   · 여는 따옴표(‘ “): 칸의 우상단 사분면 · 닫는 따옴표(’ ”): 칸의 좌상단 사분면
-   · 6 모양 = 둥근 점 머리(원) + 둥글게 굽은 꼬리(round cap), 9 모양 = 180° 뒤집은 같은 모양 */
-const QUOTE_MARK = '<circle cx="7.6" cy="20.8" r="5.9" fill="currentColor"/>'
-  + '<path d="M20 3.8 C13.6 7.8 9.4 12.6 8.2 19.4" fill="none" stroke="currentColor" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>';
-function quoteMarkSvg(x, y, flip) {
-  const inner = `<g transform="translate(${x},${y})${flip ? ' rotate(180 10.65 13.45)' : ''}">${QUOTE_MARK}</g>`;
-  return inner;
-}
-export function writingQuoteSvg(ch) {
-  const opening = ch === '‘' || ch === '“';
-  const single = ch === '‘' || ch === '’';
-  const y = 10;
-  let marks = '';
-  if (opening) {
-    marks = single ? quoteMarkSvg(73.5, y, false) : (quoteMarkSvg(52.5, y, false) + quoteMarkSvg(73.5, y, false));
-  } else {
-    marks = single ? quoteMarkSvg(2.6, y, true) : (quoteMarkSvg(2.6, y, true) + quoteMarkSvg(23.6, y, true));
-  }
-  return `<svg class="wr-quote-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">${marks}</svg>`;
+/* 따옴표(‘ ’ “ ”) — v1.8: 강원교육모두체 Bold 의 실제 ‘,’ 글자를 돌려 쓴다 (수동 SVG 없음 · 폰트 파일 복사 없음).
+   · 닫는 따옴표(’ ”) = 칸의 좌상단 · 여는 따옴표(‘ “) = 칸의 우상단(잉크 중심 180° 회전)
+   · 좌표는 칸=100 단위의 ‘,’ 잉크 중심 — 글씨 크기 = 칸 × 0.994 라서 1~14칸 어떤 칸 크기에서도 같은 비율
+   · 직선 따옴표(' ")는 _resolveText 가 문맥을 보고 ‘ ’ “ ”로 바꿔 준다 */
+const QUOTE_COMMA = {
+  cs: [15.25, 24.65],                                  // ’  , 1개 (좌상단)
+  co: [84.75, 24.65],                                  // ‘  , 1개 (우상단 · 180°)
+  dc1: [19.05, 24.65], dc2: [35.05, 24.65],            // ”  , 2개 (좌상단)
+  do1: [64.95, 24.65], do2: [80.95, 24.65],            // “  , 2개 (우상단 · 180°)
+};
+const QUOTE_MARKUP = {
+  '’': '<i class="wr-q q-cs">,</i>',
+  '‘': '<i class="wr-q q-co">,</i>',
+  '”': '<i class="wr-q q-dc1">,</i><i class="wr-q q-dc2">,</i>',
+  '“': '<i class="wr-q q-do1">,</i><i class="wr-q q-do2">,</i>',
+};
+export function writingQuoteHtml(ch) {
+  return QUOTE_MARKUP[ch] || '';
 }
 
 /* 칸 배치 계산 — 언제나 1:1 정사각형(cell × cell)
@@ -399,7 +398,7 @@ export class WritingPad {
         if (kind === 'quote-open' || kind === 'quote-close') {
           el.classList.add('quote', kind);
           el.setAttribute('data-quote', show);
-          el.innerHTML = writingQuoteSvg(show);
+          el.innerHTML = writingQuoteHtml(show);
         } else if (kind === 'dot' || kind === 'comma' || kind === 'qmark' || kind === 'excl') {
           el.classList.add('punct', 'p-' + kind);
           el.textContent = show;
@@ -461,7 +460,29 @@ export class WritingPad {
         this.grid.style.setProperty('--wr-p-' + kind + '-x', (dx / this.fontSize).toFixed(4) + 'em');
         this.grid.style.setProperty('--wr-p-' + kind + '-y', (dy / this.fontSize).toFixed(4) + 'em');
       });
+      this._updateQuoteVars(ctx, F);
     } catch (e) { /* 측정 실패해도 기본 글자 위치는 그대로 */ }
+  }
+
+  /* 따옴표(실제 ‘,’ 글자) 위치 — 잉크 상자를 재서 칸=100 단위의 잉크 중심 좌표를 em 으로 바꿔 둔다.
+     칸 크기 = 글씨 크기 / 0.994 이므로 em 값은 칸이 커지고 작아져도 그대로 통한다. */
+  _updateQuoteVars(ctx, F = 100) {
+    if (!this.grid) return;
+    const m = ctx.measureText(',');
+    const fbA = Number.isFinite(m.fontBoundingBoxAscent) ? m.fontBoundingBoxAscent : F * 0.88;
+    const fbD = Number.isFinite(m.fontBoundingBoxDescent) ? m.fontBoundingBoxDescent : F * 0.12;
+    const baseY = (F - (fbA + fbD)) / 2 + fbA;
+    const icx = (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2;      // 글자 상자 왼쪽 → ‘,’ 잉크 중심
+    const icy = baseY + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2;
+    const icxEm = icx / F, icyEm = icy / F;
+    const K = 1 / FONT_H;                                                       // 칸(100) → em
+    Object.keys(QUOTE_COMMA).forEach(key => {
+      const [fx] = QUOTE_COMMA[key];
+      this.grid.style.setProperty('--wr-q-' + key, (fx / 100 * K - icxEm).toFixed(4) + 'em');
+    });
+    this.grid.style.setProperty('--wr-q-top', (QUOTE_COMMA.cs[1] / 100 * K - icyEm).toFixed(4) + 'em');
+    this.grid.style.setProperty('--wr-q-ox', icxEm.toFixed(4) + 'em');
+    this.grid.style.setProperty('--wr-q-oy', icyEm.toFixed(4) + 'em');
   }
 
   /* ───────── 글자 모양 점선 도형 ─────────

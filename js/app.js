@@ -12,6 +12,7 @@ import { NoiseMeter, NOISE_YEL, NOISE_RED } from './noise.js';
 import { Scoreboard } from './scoreboard.js';
 import { WritingPad } from './writing.js';
 import { SettingsUI } from './settings.js';
+import { RaceScreen } from './race.js';
 
 /* ══════════════ 0. 화면 맞춤(스케일) ══════════════ */
 function fit() {
@@ -29,13 +30,13 @@ const ZONE_COLORS = ['#2FBF97', '#51B2EC', '#F2A93B', '#EE7E9E'];
 const CHECK_COLORS = ['#35C39B', '#54B4EE', '#F07FA0'];
 const GROUP_COLORS = ['#FF8FA9', '#54B4EE', '#35C39B', '#F2A93B', '#9B7BFF', '#EE7E9E'];
 const DISH_PLATES = ['#C99655', '#7FC46C', '#F0764A', '#E3BE6C', '#E8665A', '#FF9F1C', '#8B9DE8'];
-const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'dismissal', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock'];
+const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'race', 'dismissal', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock'];
 const SCREEN_EL = {
   morning: 'scr-morning', break: 'scr-break', lunch: 'scr-lunch', 'class': 'scr-class', cleaning: 'scr-cleaning',
-  timer: 'scr-timer', pick: 'scr-pick', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', scoreboard: 'scr-scoreboard', checklist: 'scr-checklist', writing: 'scr-writing', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock',
+  timer: 'scr-timer', pick: 'scr-pick', race: 'scr-race', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', scoreboard: 'scr-scoreboard', checklist: 'scr-checklist', writing: 'scr-writing', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock',
 };
 const DAY_SCREENS = ['morning', 'break', 'lunch', 'cleaning', 'dismissal'];
-const TOOL_SCREENS = ['timer', 'pick', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock'];
+const TOOL_SCREENS = ['timer', 'pick', 'race', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock'];
 
 let current = 'morning';       // 지금 활성 화면 id (timer / stopwatch 모두 'timer')
 let meal = { dishes: [], source: 'none' };
@@ -117,6 +118,7 @@ function showScreen(id, opts = {}) {
 
   // 떠나는 화면 정리
   if (prev === 'noise' && id !== 'noise' && noiseMeter) noiseMeter.close();
+  if (prev === 'race' && id !== 'race' && raceScreen) raceScreen.leave();
   if (prev === 'notice' && id !== 'notice') commitNoticeEdit();
   if (prev === 'lunch' && id !== 'lunch' && lunchEdit) lunchEditClose(false);
   if (id === 'chalk' && prev !== 'chalk') S.session.chalkReturn = prev || 'morning';
@@ -132,7 +134,8 @@ function showScreen(id, opts = {}) {
   else if (id === 'lunch') enterLunch(!!opts.auto);
   else if (id === 'cleaning') renderCleaning();
   else if (id === 'timer') enterTimer();
-  else if (id === 'pick') enterPick(prev !== 'pick');
+  else if (id === 'pick') enterPick(prev !== 'pick' && !opts.keepPick);
+  else if (id === 'race') { if (raceScreen) raceScreen.enter(); }
   else if (id === 'dismissal') renderDismissal();
   else if (id === 'signal') renderSignal();
   else if (id === 'noise') { if (noiseMeter) noiseMeter.open(); }
@@ -1135,8 +1138,13 @@ function paintPick() {
     exEl.hidden = true;
     exEl.innerHTML = '';
   }
-  // 모둠 수 버튼 강조 · 홀수 짝 토글 · 성별 옵션
-  $$('#pkCounts button').forEach(b => b.classList.toggle('on', Number(b.dataset.gc) === pickState.groupCount));
+  // 모둠 수 스테퍼 · 홀수 짝 토글 · 성별 옵션
+  const gc = clamp(pickState.groupCount, 2, 8);
+  $$('#pkCountBar .pk-sbtn').forEach(b => {
+    b.disabled = b.id === 'pkCountMinus' ? gc <= 2 : gc >= 8;
+  });
+  const gcn = $('#pkCountNum');
+  if (gcn) gcn.textContent = String(gc);
   $$('#pkOdd button').forEach(b => b.classList.toggle('on', Number(b.dataset.odd) === oddPairMode()));
   $$('.pk-gtog button').forEach(b => b.classList.toggle('on', b.dataset.g === genderMode()));
   if (pickState.tab === 'group') {
@@ -1207,6 +1215,26 @@ function groupLayout(n) {
   const cols = n <= 4 ? n : 3;
   const rows = Math.ceil(n / cols);
   return { cols, rows };
+}
+
+/* 모둠 수 — 스테퍼(모둠 수 − 4 ＋ · 2~8모둠). 바꾸면 섞기 전까지 다시 ‘?’ 상태 */
+function setGroupCount(n) {
+  const next = clamp(Math.round(Number(n) || 4), 2, 8);
+  if (next === pickState.groupCount) { paintPick(); return pickState.groupCount; }
+  pickState.groupCount = next;
+  pickState.groups = null;
+  paintPick();
+  return next;
+}
+
+/* 🏁 순서 정하기 — 지금 모둠 배정 그대로 레이스·룰렛 화면으로 */
+function openRaceFromPick() {
+  const st = S.settings.students || [];
+  if (!st.length) { toast('학생 목록이 비어 있어요'); return false; }
+  if (!pickState.groups) makeGroups();          // 아직 안 섞었으면 지금 바로 모둠을 만든다
+  if (!pickState.groups) return false;
+  showScreen('race', { manual: true });
+  return true;
 }
 
 /* ───────── 성별 옵션 (랜덤 | 균형 유지 | 같은 성별) ───────── */
@@ -1936,7 +1964,7 @@ function renderCheckReminders(force = false) {
 }
 
 /* ══════════════ 15. 설정 ══════════════ */
-let chalkboard = null, noiseMeter = null, settingsUI = null, scoreboard = null, writingPad = null;
+let chalkboard = null, noiseMeter = null, settingsUI = null, scoreboard = null, writingPad = null, raceScreen = null;
 
 function openSettings() {
   settingsUI.open('schedule');
@@ -2116,13 +2144,11 @@ function bindEvents() {
   $('#pkAgain').addEventListener('click', () => pickOne(true));
   $('#pkSkip').addEventListener('click', pickSkip);
   $('#pkReset').addEventListener('click', pickResetExcluded);
-  $('#pkCounts').addEventListener('click', e => {
-    const b = e.target.closest('button[data-gc]');
-    if (!b) return;
-    pickState.groupCount = Number(b.dataset.gc);
-    pickState.groups = null;               // 모둠 수를 바꾸면 섞기 전까지 다시 ‘?’ 상태
-    paintPick();
-  });
+  // 모둠 수 — 스테퍼 (모둠 수 − 4 ＋ · 2~8모둠)
+  $$('#pkCountBar .pk-sbtn').forEach(b => b.addEventListener('click', () => {
+    setGroupCount(pickState.groupCount + (b.id === 'pkCountPlus' ? 1 : -1));
+  }));
+  $('#pkRaceGo').addEventListener('click', openRaceFromPick);
   $('#pkGroupGo').addEventListener('click', makeGroups);
   $('#pkPairGo').addEventListener('click', makePairs);
   $('#pkOdd').addEventListener('click', e => {
@@ -2211,6 +2237,10 @@ function init() {
   });
   scoreboard = new Scoreboard();
   writingPad = new WritingPad();
+  raceScreen = new RaceScreen({
+    getGroups: () => pickState.groups,
+    onBackToPick: () => showScreen('pick', { manual: true, keepPick: true }),
+  });
   loadClean();
   loadChecklist();
   settingsUI = new SettingsUI(settingsCallbacks);
@@ -2286,7 +2316,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=170').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=180').catch(() => {});
     });
   }
 }
@@ -2310,7 +2340,20 @@ window.CTV = {
     defaultMin: lunchDefaultMin,
     clean: { state: () => ({ ...clean, done: clean.done.slice() }), toggle: cleanToggle, pill: cleanPillClick, only: cleanOnlyToggle, reset: cleanReset, render: renderLunchClean },
   },
-  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode },
+  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode, groupCount: setGroupCount, openRace: openRaceFromPick },
+  race: {
+    state: () => (raceScreen ? raceScreen.state() : null),
+    enter: () => showScreen('race', { manual: true }),
+    setTheme: (t) => raceScreen && raceScreen.setTheme(t),
+    start: () => raceScreen && raceScreen.start(),
+    reset: (full = true) => raceScreen && raceScreen.reset(full),
+    finishNow: () => raceScreen && raceScreen.finishNow(),
+    spin: (idx) => raceScreen && raceScreen.spin(idx),
+    spinNow: (idx) => raceScreen && raceScreen.spinNow(idx),
+    setFast: (raceMs, spinMs) => raceScreen && raceScreen.setFast(raceMs, spinMs),
+    back: () => raceScreen && raceScreen.backToPick(),
+    screen: () => raceScreen,
+  },
   scoreboard: {
     summary: () => (scoreboard ? scoreboard.summary() : null),
     setCount: (n) => scoreboard && scoreboard.setCount(n),

@@ -1,11 +1,11 @@
 /* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다 */
-const VERSION = 'class-tv-v1.7';
+const VERSION = 'class-tv-v1.8';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=170',
-  './js/app.js?v=170',
+  './css/style.css?v=180',
+  './js/app.js?v=180',
   './js/util.js',
   './js/defaults.js',
   './js/store.js',
@@ -16,6 +16,7 @@ const ASSETS = [
   './js/noise.js',
   './js/scoreboard.js',
   './js/writing.js',
+  './js/race.js',
   './js/settings.js',
   './fonts/MapoPeacefullA.woff',
   './manifest.json',
@@ -32,6 +33,25 @@ const ASSETS = [
   './assets/bg-summer.webp',
   './assets/bg-autumn.webp',
   './assets/bg-winter.webp',
+  './assets/race/bg-animals.webp',
+  './assets/race/bg-cars.webp',
+  './assets/race/bg-roulette.webp',
+  './assets/race/animal-1-rabbit.webp',
+  './assets/race/animal-2-dog.webp',
+  './assets/race/animal-3-cat.webp',
+  './assets/race/animal-4-squirrel.webp',
+  './assets/race/animal-5-panda.webp',
+  './assets/race/animal-6-fox.webp',
+  './assets/race/animal-7-cat-pink.webp',
+  './assets/race/animal-8-squirrel-sky.webp',
+  './assets/race/car-1-pink.webp',
+  './assets/race/car-2-blue.webp',
+  './assets/race/car-3-green.webp',
+  './assets/race/car-4-orange.webp',
+  './assets/race/car-5-purple.webp',
+  './assets/race/car-6-red.webp',
+  './assets/race/car-7-yellow.webp',
+  './assets/race/car-8-mint.webp',
 ];
 
 self.addEventListener('install', e => {

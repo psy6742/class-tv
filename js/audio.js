@@ -125,6 +125,55 @@ export function focusBell() {
   });
 }
 
+/* ───────── 🏁 순서 정하기 (레이스 · 룰렛) 효과음 — Web Audio, 외부 파일 0 ───────── */
+/** 출발 신호 — 또롱 또롱 또롱(카운트) → 빠아앙! */
+export function raceStartSound() {
+  return runSound((c, t) => {
+    [0, 0.19, 0.38].forEach(dt => {
+      tone(c, 587.3, t + dt, 0.13, 0.24, 'square');
+      tone(c, 880, t + dt, 0.12, 0.1, 'triangle');
+    });
+    // 출발! — 밝고 힘찬 두 음이 겹친 사이렌 + 펑파
+    tone(c, 1046.5, t + 0.58, 0.5, 0.3, 'square');
+    tone(c, 1318.5, t + 0.58, 0.55, 0.2, 'triangle');
+    tone(c, 659.3, t + 0.58, 0.5, 0.14, 'sine');
+    tone(c, 2093, t + 0.58, 0.4, 0.08, 'sine');
+  });
+}
+/** 룰렛 딸깍 — 돌림판이 칸을 지날 때마다 */
+export function rouletteTickSound() {
+  return runSound((c, t) => {
+    tone(c, 1480, t, 0.035, 0.15, 'square');
+    tone(c, 920, t + 0.012, 0.03, 0.07, 'triangle');
+  });
+}
+/** 룰렛 당첨 — 올라가는 반짝 벨 */
+export function rouletteWinSound() {
+  return runSound((c, t) => {
+    [[N.C6, 0], [N.E6, 0.09], [N.G6, 0.18], [N.C7, 0.27]].forEach(([f, dt], i) => {
+      const last = i === 3;
+      tone(c, f, t + dt, last ? 0.95 : 0.3, last ? 0.32 : 0.24, 'sine');
+      tone(c, f * 2, t + dt, last ? 0.6 : 0.22, 0.07, 'triangle');
+    });
+  });
+}
+/** 결승 응원 팡파르 — 다 끝났을 때 신나는 짧은 팡파르 */
+export function raceFanfare() {
+  return runSound((c, t) => {
+    const seq = [
+      [N.G5, 0, 0.14], [N.C6, 0.15, 0.14], [N.E6, 0.3, 0.14], [N.G6, 0.45, 0.3],
+      [N.E6, 0.8, 0.14], [N.G6, 0.95, 0.14], [N.C7, 1.1, 0.8],
+    ];
+    seq.forEach(([f, dt, d], i) => {
+      const last = i === seq.length - 1;
+      tone(c, f, t + dt, d + 0.3, last ? 0.32 : 0.24, 'triangle');
+      tone(c, f * 2, t + dt, Math.max(0.18, d * 0.6), 0.07, 'sine');
+    });
+    // 쿵쿵 북소리
+    [[N.C5, 0], [N.C5, 0.45], [N.C5, 1.1]].forEach(([f, dt]) => tone(c, f * 0.5, t + dt, 0.26, 0.16, 'sine'));
+  });
+}
+
 /* ───────── 내장 청소 멜로디 (직접 만든 경쾌한 짧은 가락 · 반복) ───────── */
 const MELODY = [
   [N.E5, 1], [N.G5, 1], [N.A5, 1], [N.G5, 1], [N.E5, 1], [N.D5, 1], [N.C5, 2],
