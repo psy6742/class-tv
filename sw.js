@@ -1,11 +1,13 @@
-/* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다 */
-const VERSION = 'class-tv-v1.8';
+/* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다
+   v1.9: 새 사계절 배경(assets/seasons) · 새 스프라이트/무대(assets/race) 포함.
+   race42.html(11MB)은 프리캐시에 넣지 않는다 — 열 때 그때 불러온다. */
+const VERSION = 'class-tv-v1.9';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=180',
-  './js/app.js?v=180',
+  './css/style.css?v=190',
+  './js/app.js?v=190',
   './js/util.js',
   './js/defaults.js',
   './js/store.js',
@@ -29,29 +31,30 @@ const ASSETS = [
   './assets/cat-warn.png',
   './assets/cat-awake.png',
   './assets/milk-cute.png',
-  './assets/bg-spring.webp',
-  './assets/bg-summer.webp',
-  './assets/bg-autumn.webp',
-  './assets/bg-winter.webp',
-  './assets/race/bg-animals.webp',
-  './assets/race/bg-cars.webp',
-  './assets/race/bg-roulette.webp',
-  './assets/race/animal-1-rabbit.webp',
-  './assets/race/animal-2-dog.webp',
-  './assets/race/animal-3-cat.webp',
-  './assets/race/animal-4-squirrel.webp',
-  './assets/race/animal-5-panda.webp',
-  './assets/race/animal-6-fox.webp',
-  './assets/race/animal-7-cat-pink.webp',
-  './assets/race/animal-8-squirrel-sky.webp',
-  './assets/race/car-1-pink.webp',
+  './assets/seasons/spring.webp',
+  './assets/seasons/summer.webp',
+  './assets/seasons/autumn.webp',
+  './assets/seasons/winter.webp',
+  './assets/race/bg-stadium.webp',
+  './assets/race/bg-circuit.webp',
+  './assets/race/bg-park.webp',
+  './assets/race/dust.webp',
+  './assets/race/animal-1-turtle.webp',
+  './assets/race/animal-2-rabbit.webp',
+  './assets/race/animal-3-fox.webp',
+  './assets/race/animal-4-dog.webp',
+  './assets/race/animal-5-cat.webp',
+  './assets/race/animal-6-penguin.webp',
+  './assets/race/animal-7-squirrel.webp',
+  './assets/race/animal-8-panda.webp',
+  './assets/race/car-1-red.webp',
   './assets/race/car-2-blue.webp',
   './assets/race/car-3-green.webp',
   './assets/race/car-4-orange.webp',
   './assets/race/car-5-purple.webp',
-  './assets/race/car-6-red.webp',
-  './assets/race/car-7-yellow.webp',
-  './assets/race/car-8-mint.webp',
+  './assets/race/car-6-yellow.webp',
+  './assets/race/car-7-teal.webp',
+  './assets/race/car-8-pink.webp',
 ];
 
 self.addEventListener('install', e => {
@@ -75,6 +78,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;   // 날씨·급식·Apps Script 등 외부 요청은 그대로 통과
+  if (url.pathname.endsWith('/race42.html')) return; // 11MB 난장판 달리기 — 캐시하지 않고 네트워크에서 바로
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     const hit = await c.match(req, { ignoreSearch: true });

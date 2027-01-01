@@ -106,6 +106,10 @@ export class WritingPad {
     this.ctx = this.canvas.getContext('2d');
     this._renderKeys = [];
     this._mctx = null;
+    this.hangsEl = $('#wrHangs');
+    this.cellHangs = [];
+    this._hangKey = '';
+    this._hangLeft = { dot: 0, comma: 0, qmark: 0, excl: 0 };
 
     this.cols = WR_COLS;
     this.shapeColor = 'red';
@@ -317,8 +321,17 @@ export class WritingPad {
     for (const ch of Array.from(String(text == null ? '' : text))) {
       if (ch === '\r') continue;
       if (ch === '\n') { row += 1; col = 0; if (row >= rows) break; continue; }
+      // v1.9: 줄 끝 띄어쓰기는 버려 다음 줄 첫 칸을 비우지 않는다
+      if (ch === ' ' && col === 0 && row > 0) continue;
       const o = used;
       used += 1;
+      // v1.9: 줄 끝 바로 다음 .,!? 는 앞 줄 오른쪽 칸 밖에 붙는다 (칸을 차지하지 않음)
+      if (ch === '.' || ch === ',' || ch === '?' || ch === '!') {
+        if (col === 0 && row > 0) {
+          const pi = (row - 1) * cols + (cols - 1);
+          if (row - 1 < rows && cells[pi] && cells[pi] !== ' ') continue;
+        }
+      }
       if (row >= rows) continue;                    // 공책 칸을 넘은 글자는 보이지 않음
       const i = row * cols + col;
       cells[i] = ch; ord[i] = o;
@@ -334,7 +347,10 @@ export class WritingPad {
     this.layout();
   }
 
-  /* 칸마다 글자·문장부호 종류 계산 — 직선 따옴표(' ")는 문맥을 보고 여닫음(‘ ’ “ ”)으로 바꾼다 */
+  /* 칸마다 글자·문장부호 종류 계산 — 직선 따옴표(' ")는 문맥을 보고 여닫음(‘ ’ “ ”)으로 바꾼다
+     v1.9 줄바꿈 규칙:
+       · 줄 끝의 띄어쓰기(공백)는 버려 다음 줄 첫 칸을 비우지 않는다
+       · 줄 끝 바로 다음에 오는 .,!? 는 다음 줄 첫 칸으로 넘기지 않고 그 줄 오른쪽 칸 밖에 붙여 표시(hangs) */
   _resolveText(text, cols, rows = this.rows) {
     const N = cols * rows;
     const cells = new Array(N).fill('');
@@ -342,9 +358,11 @@ export class WritingPad {
     const ord = new Array(N).fill(-1);
     let row = 0, col = 0, used = 0, prev = '';
     const open = { s: false, d: false };
+    const hangs = [];
     for (let ch of Array.from(String(text == null ? '' : text))) {
       if (ch === '\r') continue;
       if (ch === '\n') { prev = '\n'; row += 1; col = 0; continue; }
+      if (ch === ' ' && col === 0 && row > 0) { prev = ' '; continue; }   // v1.9 줄 끝 공백 버림
       const o = used;
       used += 1;
       let out = ch;
@@ -367,6 +385,15 @@ export class WritingPad {
       else if (out === '!') kind = 'excl';
       else if (out === ' ') kind = 'space';
       if (row < rows) {
+        // v1.9: 줄 끝 바로 다음 문장부호는 앞 줄 오른쪽 칸 밖에 붙인다
+        if ((kind === 'dot' || kind === 'comma' || kind === 'qmark' || kind === 'excl') && col === 0 && row > 0) {
+          const pi = (row - 1) * cols + (cols - 1);
+          if (cells[pi] && cells[pi] !== ' ') {
+            hangs.push({ row: row - 1, kind, ch: out, ord: o });
+            prev = out;
+            continue;
+          }
+        }
         const i = row * cols + col;
         cells[i] = out; kinds[i] = kind; ord[i] = o;
         col += 1;
@@ -374,7 +401,7 @@ export class WritingPad {
       }
       prev = out;
     }
-    return { cells, kinds, ord, used, N };
+    return { cells, kinds, ord, used, N, hangs };
   }
 
   layout() {
@@ -411,11 +438,36 @@ export class WritingPad {
       this.cells[i].dataset.ch = ch || '';
       this.cells[i].dataset.kind = kind;
     }
+    this.cellHangs = m.hangs || [];
+    this._renderHangs();
     const cnt = $('#wrCount');
     if (cnt) {
       cnt.textContent = `${m.used} / ${N}칸`;
       cnt.classList.toggle('over', m.used > N);
     }
+  }
+
+  /* 줄 끝에 붙이는 문장부호(.,!?) — 격자 오른쪽 밖(공책 여백)에 그린다 */
+  _renderHangs() {
+    const hEl = this.hangsEl;
+    if (!hEl) return;
+    const hangs = this.cellHangs || [];
+    const G = this.geom;
+    const key = hangs.map(h => `${h.row}:${h.kind}:${h.ch}`).join('|')
+      + '#' + G.cell + '#' + G.w
+      + '#' + ['dot', 'comma', 'qmark', 'excl'].map(k => (this._hangLeft[k] || 0).toFixed(1)).join(',');
+    if (key === this._hangKey) return;
+    this._hangKey = key;
+    const byRow = new Map();
+    hEl.innerHTML = hangs.map(h => {
+      const k = byRow.get(h.row) || 0;
+      byRow.set(h.row, k + 1);
+      const base = this._hangLeft[h.kind] != null ? this._hangLeft[h.kind] : G.w;
+      const step = (h.kind === 'qmark' || h.kind === 'excl') ? G.cell * 0.44 : G.cell * 0.2;
+      const left = base + k * step;
+      const top = h.row * (G.cell + G.gap);
+      return `<span class="wr-hang punct p-${h.kind}" data-hrow="${h.row}" data-hkind="${h.kind}" style="left:${left.toFixed(1)}px;top:${top}px">${h.ch}</span>`;
+    }).join('');
   }
 
   /* 칸 크기에 맞춘 글씨 크기 — 칸 높이의 약 88%를 ‘칭’ 잉크가 채우도록 (칸 높이 112px → 약 111px) */
@@ -459,8 +511,14 @@ export class WritingPad {
         const dy = (fy - 0.5) * cell - offY;
         this.grid.style.setProperty('--wr-p-' + kind + '-x', (dx / this.fontSize).toFixed(4) + 'em');
         this.grid.style.setProperty('--wr-p-' + kind + '-y', (dy / this.fontSize).toFixed(4) + 'em');
+        // v1.9 줄 끝 붙임 위치 — 잉크 왼쪽 끝이 격자 오른쪽 경계 밖 2px 에서 시작하도록 상자를 놓는다
+        const halfInk = ((m.actualBoundingBoxRight || 0) + (m.actualBoundingBoxLeft || 0)) / 2 * k;
+        this._hangLeft[kind] = this.geom.w + 2 + halfInk - fx * cell;
+        void fx;
       });
       this._updateQuoteVars(ctx, F);
+      this._hangKey = '';
+      this._renderHangs();
     } catch (e) { /* 측정 실패해도 기본 글자 위치는 그대로 */ }
   }
 
@@ -690,6 +748,8 @@ export class WritingPad {
       shapes: this.shapes.slice(),
       shapeColors: this.shapeColors.slice(),
       shaped: this.shapes.map((s, i) => (s !== 'none' ? { i, shape: s, color: this.shapeColors[i] || this.shapeColor } : null)).filter(Boolean),
+      hangs: (this.cellHangs || []).map(h => ({ row: h.row, kind: h.kind, ch: h.ch })),
+      hangLeft: { ...this._hangLeft },
       selected: this.selected, shapeTool: this.shapeTool, shapeColor: this.shapeColor,
       color: this.color, size: this.size, fontSize: this.fontSize,
       strokes: this.strokes.length,

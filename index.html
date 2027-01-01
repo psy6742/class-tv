@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#E7F4FF">
 <title>교실 화면</title>
-<meta name="app-version" content="1.8.0">
+<meta name="app-version" content="1.9.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=180">
+<link rel="stylesheet" href="css/style.css?v=190">
 </head>
 <body data-screen="morning">
 <div id="stage">
@@ -62,12 +62,8 @@
   <!-- ═══════════ 03 점심 시간 ═══════════ -->
   <section class="screen scr-lunch" id="scr-lunch">
     <div class="blob lu-blob1"></div><div class="blob lu-blob2"></div><div class="lu-dots"></div>
-    <div class="chip lu-chip">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18c0 5-4 9-9 9s-9-4-9-9z"/><path d="M8.5 8c0-1.6 1.2-1.8 1.2-3.6M12.5 8c0-1.6 1.2-1.8 1.2-3.6M16.5 8c0-1.6 1.2-1.8 1.2-3.6"/></svg>
-      오늘의 점심
-    </div>
+    <button class="chip lu-chip lu-titlebtn" id="luEdit" title="오늘의 점심 메뉴 고치기 (누르면 수정)" aria-label="오늘의 점심 메뉴 고치기"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18c0 5-4 9-9 9s-9-4-9-9z"/><path d="M8.5 8c0-1.6 1.2-1.8 1.2-3.6M12.5 8c0-1.6 1.2-1.8 1.2-3.6M16.5 8c0-1.6 1.2-1.8 1.2-3.6"/></svg><span class="lu-ct">오늘의 점심 메뉴</span><span class="em lu-pen">✏️</span></button>
     <div class="lu-menu" id="luMenu"></div>
-    <button class="lu-edit" id="luEdit"><span class="em">✏️</span>메뉴 수정</button>
     <div class="lu-count">
       <div class="lu-lb">식사 정리까지</div>
       <div class="lu-tm" id="luTime">18:40</div>
@@ -256,7 +252,7 @@
     </svg>
 
     <div class="chip pk-title">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+      <span class="pk-dice" aria-hidden="true">🎲</span>
       다음은 누구 차례?
     </div>
     <div class="pk-tabs" id="pkTabs">
@@ -264,6 +260,8 @@
       <button class="pk-tab" data-pmode="group">모둠 뽑기</button>
       <button class="pk-tab" data-pmode="pair">짝 뽑기</button>
     </div>
+
+    <div class="pk-shuffle-tag" id="pkShuffleTag" hidden></div>
 
     <div class="pk-panel" data-ppanel="one">
       <div class="pk-card">
@@ -276,6 +274,7 @@
         <button class="bbtn again" id="pkAgain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg><span id="pkAgainLabel">뽑기</span></button>
         <button class="bbtn skip" id="pkSkip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7.5" r="4"/><path d="M2 21v-1.5A5.5 5.5 0 0 1 7.5 14h3A5.5 5.5 0 0 1 16 19.5V21"/><path d="M17 10.5h5.5"/></svg>제외하고 뽑기</button>
         <button class="bbtn ghost" id="pkReset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><polyline points="3,4 3,9.5 8.5,9.5"/></svg><span id="pkResetLabel">제외 초기화</span></button>
+        <button class="bbtn race42" id="pkRace42Go" title="난장판 달리기로 순서 정하기"><span class="pk-em">🏁</span>순서 정하기</button>
       </div>
       <div class="pk-excluded" id="pkExcluded" hidden></div>
     </div>
@@ -320,12 +319,8 @@
     </div>
   </section>
 
-  <!-- ═══════════ 🏁 순서 정하기 (모둠 뽑기 → 동물 달리기 · 레이싱 · 룰렛 → 결승! 최종 순서) ═══════════ -->
+  <!-- ═══════════ 🏁 순서 정하기 (모둠 뽑기 → 🐾 동물 달리기 · 🏎️ 레이싱 · 🎡 룰렛 → 🏆 결과) ═══════════ -->
   <section class="screen scr-race" id="scr-race">
-    <div class="rc-bg" id="rcBg"></div>
-    <canvas class="rc-trackcv" id="rcTrackCv" aria-hidden="true"></canvas>
-    <div class="rc-runners" id="rcRunners"></div>
-
     <div class="rc-top">
       <button class="rc-back" id="rcBack" title="모둠 뽑기로 돌아가기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>모둠 뽑기</button>
       <div class="rc-title"><span class="rc-em">🏁</span>순서 정하기</div>
@@ -339,17 +334,25 @@
       </div>
     </div>
 
-    <div class="rc-badge" id="rcBadge"><span class="rc-em">🏁</span><span id="rcBadgeText">6개 모둠 · 동물 달리기</span></div>
-    <div class="rc-live" id="rcLive"><i class="rc-dot"></i><span class="rc-live-t">LIVE</span><span class="rc-live-sep"></span><b id="rcLiveText">출발 준비!</b></div>
+    <div class="rc-stage" id="rcStageBox">
+      <div class="rc-bg" id="rcBg"></div>
+      <canvas class="rc-markcv" id="rcTrackCv" aria-hidden="true"></canvas>
+      <div class="rc-runners" id="rcRunners"></div>
+      <div class="rc-vignette" aria-hidden="true"></div>
 
-    <div class="rc-wheel" id="rcWheelBox" hidden>
-      <canvas id="rcWheel" width="1480" height="1480"></canvas>
-      <div class="rc-pointer" aria-hidden="true"><svg viewBox="0 0 140 132"><defs><linearGradient id="rcPtrG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF6B6B"/><stop offset="1" stop-color="#D3202A"/></linearGradient></defs><path d="M14 20 Q10 6 26 8 L114 8 Q130 6 126 20 L78 112 Q70 128 62 112 Z" fill="url(#rcPtrG)" stroke="#8E1018" stroke-width="5" stroke-linejoin="round"/><path d="M30 22 L56 22 L70 58 Z" fill="rgba(255,255,255,.45)"/></svg></div>
-      <button class="rc-spin" id="rcSpin" title="돌림판 돌리기">돌리기!</button>
-    </div>
-    <div class="rc-board" id="rcBoard" hidden>
-      <div class="rc-board-head"><span class="rc-em">🏆</span>순위</div>
-      <div class="rc-board-list" id="rcBoardList"></div>
+      <div class="rc-badge" id="rcBadge"><span class="rc-em">🏁</span><span id="rcBadgeText">4개 모둠 · 동물 달리기</span></div>
+      <div class="rc-live" id="rcLive"><i class="rc-dot"></i><span class="rc-live-t">LIVE</span><span class="rc-live-sep"></span><b id="rcLiveText">출발 준비!</b></div>
+
+      <div class="rc-wheelbox" id="rcWheelBox" hidden>
+        <canvas id="rcWheel" width="940" height="940"></canvas>
+        <div class="rc-pointer" aria-hidden="true"><svg viewBox="0 0 58 64"><path d="M29 61 L6 17 Q1 6 14 6 H44 Q57 6 52 17 Z" fill="#FF4B4B" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/></svg></div>
+        <button class="rc-spin" id="rcSpin" title="돌림판 돌리기">돌리기!</button>
+      </div>
+      <div class="rc-board" id="rcBoard" hidden>
+        <div class="rc-board-head"><span class="rc-bt"><span class="rc-em">🏁</span>순서</span><span class="rc-bnote">뽑힌 순서대로</span></div>
+        <div class="rc-board-list" id="rcBoardList"></div>
+        <div class="rc-board-tip"><span class="rc-em">🎡</span>돌리기를 누르면 다음 순서가 정해져요!</div>
+      </div>
     </div>
 
     <div class="rc-bottom" id="rcBottom">
@@ -363,12 +366,18 @@
       </div>
     </div>
 
-    <div class="rc-result" id="rcResult" hidden>
-      <div class="rc-rtitle"><span class="rc-em">🎉</span>결승! 최종 순서</div>
-      <div class="rc-cards" id="rcCards"></div>
-      <div class="rc-rbtns">
-        <button class="rc-btn retry" id="rcRetry"><span class="rc-em">🔄</span>다시 달리기</button>
-        <button class="rc-btn ghost" id="rcToPick"><span class="rc-rchev">‹</span>모둠 뽑기로 돌아가기</button>
+    <div class="rc-veil" id="rcResult" hidden>
+      <div class="rc-modal">
+        <div class="rc-mhead">
+          <div class="rc-mtitle"><span class="rc-em">🏆</span><span>모둠 뽑기 · 순서 결과</span></div>
+          <button class="rc-mx" id="rcRetryX" title="닫기" aria-label="닫기">×</button>
+        </div>
+        <div class="rc-mbanner"><span class="rc-em">👑</span><span class="rc-mbt" id="rcMFirst">1위</span><img class="rc-mspr" id="rcMFirstSpr" alt=""></div>
+        <div class="rc-mrows" id="rcRows"></div>
+        <div class="rc-mfoot">
+          <button class="rc-mbtn close" id="rcClose">× 닫기</button>
+          <button class="rc-mbtn re" id="rcRetry">↻ 다시 달리기</button>
+        </div>
       </div>
     </div>
   </section>
@@ -565,6 +574,7 @@
     </div>
     <div class="wr-book" id="wrBook">
       <div class="wr-grid" id="wrGrid"></div>
+      <div class="wr-hangs" id="wrHangs" aria-hidden="true"></div>
       <canvas class="wr-canvas" id="wrCanvas" aria-label="공책 선 그리기"></canvas>
     </div>
   </section>
@@ -630,16 +640,16 @@
   <!-- ✅ 체크 미완료 알림 (아침·쉬는 시간·점심·하교 화면 전용 · 누르면 체크 화면으로) -->
   <div class="ckl-rem" id="cklRem" role="button" tabindex="0" aria-label="아직 체크하지 않은 체크리스트 열기" hidden></div>
 
-  <!-- ═══════════ 기능 도크 ═══════════ -->
-  <nav class="dock" id="dock" aria-label="기능">
-    <button class="dbtn focus" data-go="focus" id="dockFocus" title="집중 종소리"><span class="ic ic-bell">🛎</span>집중</button>
-    <button class="dbtn pop" data-pop="day" id="dockDay" aria-haspopup="true"><span class="ic ic-day">🏫</span>하루</button>
-    <button class="dbtn pop" data-pop="tool" id="dockTool" aria-haspopup="true"><span class="ic ic-tool">🖥</span>도구</button>
-    <div class="sep"></div>
-    <button class="dbtn icon-only" data-go="settings" title="설정" aria-label="설정"><span class="ic ic-set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span></button>
-    <div class="sep"></div>
-    <button class="dbtn auto on" data-go="auto" id="dockAuto" title="자동 화면 전환"><span class="ic ic-auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9L21 9"/><path d="M21 4v5h-5"/><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3 15"/><path d="M3 20v-5h5"/></svg></span>자동</button>
-    <button class="dbtn off" data-go="class"><span class="ic ic-off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.8 6.8a8 8 0 1 0 10.4 0"/></svg></span>화면 끄기</button>
+  <!-- ═══════════ 왼쪽 세로 메뉴 레일 (집중 · 하루 · 도구 …… 설정 · 자동 · 화면 끄기) ═══════════ -->
+  <nav class="dock rail" id="dock" aria-label="기능">
+    <button class="dbtn focus" data-go="focus" id="dockFocus" title="집중 종소리"><span class="ic ic-bell">🛎</span><span class="rlab">집중</span></button>
+    <button class="dbtn pop" data-pop="day" id="dockDay" aria-haspopup="true" title="하루 화면"><span class="ic ic-day">🏫</span><span class="rlab">하루</span></button>
+    <button class="dbtn pop" data-pop="tool" id="dockTool" aria-haspopup="true" title="도구"><span class="ic ic-tool">🖥</span><span class="rlab">도구</span></button>
+    <div class="rgap"></div>
+    <div class="rsep"></div>
+    <button class="dbtn setbtn" data-go="settings" id="dockSet" title="설정" aria-label="설정"><span class="ic ic-set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span class="rlab">설정</span></button>
+    <button class="dbtn auto on" data-go="auto" id="dockAuto" title="자동 화면 전환"><span class="ic ic-auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9L21 9"/><path d="M21 4v5h-5"/><path d="M20.5 12a8.5 8.5 0 0 1-14.6 5.9L3 15"/><path d="M3 20v-5h5"/></svg></span><span class="rlab">자동</span></button>
+    <button class="dbtn off" data-go="class" id="dockOff" title="화면 끄기"><span class="ic ic-off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.8 6.8a8 8 0 1 0 10.4 0"/></svg></span><span class="rlab">화면 끄기</span></button>
   </nav>
 
   <!-- 🏫 하루 팝업 -->
@@ -656,7 +666,7 @@
     <button data-scr="timer">⏳ 타이머</button>
     <button data-scr="stopwatch">⏱️ 스톱워치</button>
     <button data-scr="clock">🕰 시계</button>
-    <button data-scr="pick">🎤 차례</button>
+    <button data-scr="pick">🎲 차례</button>
     <button data-scr="signal">🚥 신호등</button>
     <button data-scr="noise">🔊 소음</button>
     <button data-scr="scoreboard">🪧 점수판</button>
@@ -666,12 +676,18 @@
     <button data-scr="notice">📢 공지</button>
   </div>
 
+  <!-- 🏁 순서 정하기 (난장판 달리기 race42.html) 전체화면 오버레이 -->
+  <div class="r42-overlay" id="race42Overlay" hidden>
+    <iframe id="race42Frame" class="r42-frame" title="순서 정하기 (난장판 달리기)" allow="fullscreen; autoplay"></iframe>
+    <button class="r42-back" id="race42Back" title="교실 화면으로 돌아가기">← 교실 화면으로</button>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
 
   <!-- 설정 창 -->
   <div id="settingsModal" class="modal" hidden></div>
 </div>
 
-<script type="module" src="js/app.js?v=180"></script>
+<script type="module" src="js/app.js?v=190"></script>
 </body>
 </html>

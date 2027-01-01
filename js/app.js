@@ -12,7 +12,7 @@ import { NoiseMeter, NOISE_YEL, NOISE_RED } from './noise.js';
 import { Scoreboard } from './scoreboard.js';
 import { WritingPad } from './writing.js';
 import { SettingsUI } from './settings.js';
-import { RaceScreen } from './race.js';
+import { RaceScreen, sampleScenarios as raceEngineSample } from './race.js';
 
 /* ══════════════ 0. 화면 맞춤(스케일) ══════════════ */
 function fit() {
@@ -118,6 +118,7 @@ function showScreen(id, opts = {}) {
 
   // 떠나는 화면 정리
   if (prev === 'noise' && id !== 'noise' && noiseMeter) noiseMeter.close();
+  closeRace42();
   if (prev === 'race' && id !== 'race' && raceScreen) raceScreen.leave();
   if (prev === 'notice' && id !== 'notice') commitNoticeEdit();
   if (prev === 'lunch' && id !== 'lunch' && lunchEdit) lunchEditClose(false);
@@ -321,7 +322,7 @@ function renderMorning(now = new Date()) {
   if (sp > 0) $('#morHeadline').innerHTML = `<b>${esc(head.slice(0, sp))}</b> ${esc(head.slice(sp + 1))}`;
   else $('#morHeadline').textContent = head;
   const mt = morningTasks(d);
-  scr.classList.toggle('extra-task', mt.list.length >= 5);
+  scr.classList.toggle('extra-task', mt.list.length >= 4);
   $('#morTasks').innerHTML = mt.list.map((t, i) => `
     <div class="item${mt.autoMilk && i === mt.list.length - 1 ? ' milk-auto' : ''}"><div class="num" style="background:${TASK_COLORS[i % TASK_COLORS.length]}">${i + 1}</div><div class="txt">${esc(t)}</div></div>`).join('');
   lastMorningFocus = focused; lastMorningFmt = tf; lastMorningDay = isoDate(d); lastMorningMilk = mt.autoMilk;
@@ -330,8 +331,8 @@ function renderMorning(now = new Date()) {
     const roomEl = $('#morAlRoom');
     if (roomEl.textContent !== alarm.room) roomEl.textContent = alarm.room;
     const al1 = $('.mor-al1'), al2 = $('.mor-al2');
-    if (al1) fitTomorrowFont(al1, `‘${alarm.room}’로`, 790, 132, 44);
-    if (al2) fitTomorrowFont(al2, '안전하게 이동하세요.', 800, 108, 44);
+    if (al1) fitTomorrowFont(al1, `‘${alarm.room}’로`, 700, 108, 40);
+    if (al2) fitTomorrowFont(al2, '안전하게 이동하세요.', 690, 90, 40);
     if (lastMorningAlarmChime !== alarm.key) {        // 알림음은 그날 한 번만
       lastMorningAlarmChime = alarm.key;
       if (S.settings.chime) chime('move');
@@ -439,8 +440,8 @@ function updateBreak(now, force = false) {
   if (alarm || special || milk) {
     const plain1 = alarm ? `‘${room}’로` : (special ? (S.settings.breakTime.line1 || '화장실 다녀오고') : '화장실 다녀와서');
     const plain2 = alarm ? '안전하게 이동하세요.' : (special ? `‘${subj || room}’ 이동 준비하세요.` : '우유 마셔요.');
-    fitTomorrowFont(el1, plain1, alarm ? 900 : 960, 134, 56);   // .hl 강조 여백(34px)까지 감안
-    fitTomorrowFont(el2, plain2, alarm ? 950 : 900, alarm ? 100 : 106, 56);
+    fitTomorrowFont(el1, plain1, alarm ? 780 : 820, 112, 46);   // .hl 강조 여백까지 감안
+    fitTomorrowFont(el2, plain2, alarm ? 800 : 790, alarm ? 84 : 90, 46);
   } else if (el1.style.fontSize || el2.style.fontSize) {
     el1.style.fontSize = '';
     el2.style.fontSize = '';
@@ -453,7 +454,7 @@ function renderLunchMenu() {
   if (!el) return;
   const dishes = (meal.dishes || []).slice(0, 7).map(s => String(s).trim()).filter(Boolean);
   if (!dishes.length) {
-    el.innerHTML = `<div class="dish main" style="font-size:54px"><span class="dn">오늘 점심 메뉴가 아직 없어요</span></div>`;
+    el.innerHTML = `<div class="dish main" style="font-size:46px"><span class="dn">오늘 점심 메뉴가 아직 없어요</span></div>`;
     return;
   }
   const N = dishes.length;
@@ -467,9 +468,9 @@ function renderLunchMenu() {
     const c = cls(i);
     const len = Array.from(name).length || 1;
     let fs;
-    if (c === 'main') fs = clamp(Math.floor(640 / (len * 1.02 + 0.2)), 42, 80);
-    else if (c === 'fruit') fs = clamp(Math.floor(620 / (len * 1.02 + 0.2)), 44, 64);
-    else fs = clamp(Math.floor(300 / (len * 1.02 + 0.15)), 34, 58);
+    if (c === 'main') fs = clamp(Math.floor(560 / (len * 1.02 + 0.2)), 36, 68);
+    else if (c === 'fruit') fs = clamp(Math.floor(540 / (len * 1.02 + 0.2)), 38, 55);
+    else fs = clamp(Math.floor(258 / (len * 1.02 + 0.15)), 29, 49);
     const plateStyle = c === 'main' ? `--pc:${DISH_PLATES[i % 7]};border-width:7px;width:38px;height:38px` : `--pc:${DISH_PLATES[i % 7]}`;
     return `<div class="dish ${c}"><span class="plate" style="${plateStyle}"></span><span class="dn" style="font-size:${fs}px">${esc(name)}</span></div>`;
   }).join('');
@@ -1124,6 +1125,9 @@ function paintPick() {
   }
   $('#pkAgainLabel').textContent = cur ? '다시 뽑기' : '뽑기';
   $('#pkSkip').disabled = !cur || pickState.busy;
+  const gGo = $('#pkGroupGo'), pGo = $('#pkPairGo');
+  if (gGo) gGo.disabled = pickState.busy;
+  if (pGo) pGo.disabled = pickState.busy;
   $('#pkResetLabel').textContent = pickState.excluded.size ? `제외 초기화 (${pickState.excluded.size})` : '제외 초기화';
   $('#pkReset').disabled = pickState.excluded.size === 0;
   // 제외된 이름 — 한눈에 보이는 이름 칩
@@ -1225,6 +1229,26 @@ function setGroupCount(n) {
   pickState.groups = null;
   paintPick();
   return next;
+}
+
+/* 🏁 순서 정하기 (난장판 달리기 race42.html) — 전체화면 오버레이 iframe */
+function openRace42() {
+  const ov = $('#race42Overlay');
+  const fr = $('#race42Frame');
+  if (!ov || !fr) return false;
+  if (fr.getAttribute('src') !== 'race42.html') fr.setAttribute('src', 'race42.html');
+  ov.hidden = false;
+  document.body.classList.add('r42-open');
+  return true;
+}
+function closeRace42() {
+  const ov = $('#race42Overlay');
+  if (!ov || ov.hidden) return false;
+  ov.hidden = true;
+  document.body.classList.remove('r42-open');
+  const fr = $('#race42Frame');
+  if (fr) fr.removeAttribute('src');       // 11MB 달리기 앱 — 닫으면 멈추고 내려서 교실 화면이 무거워지지 않게
+  return true;
 }
 
 /* 🏁 순서 정하기 — 지금 모둠 배정 그대로 레이스·룰렛 화면으로 */
@@ -1334,8 +1358,50 @@ function makeGroups() {
       dealToSmallest(groups, u);          // 성별이 없는 학생은 랜덤으로 빈자리에
     }
   }
-  pickState.groups = groups;
+  // v1.9 — 한 명 뽑기처럼 이름들이 촤르르륵 섞이는 애니메이션 뒤에 결과를 보여 준다
+  const finalGroups = groups;
+  if (pickState.noAnim) { pickState.groups = finalGroups; paintPick(); return; }
+  pickState.busy = true;
+  pickState.groups = null;
+  pickState.tab = 'group';
   paintPick();
+  shuffleTagShow('모둠을 섞고 있어요…');
+  const grid = $('#pkGroups');
+  const { cols, rows } = groupLayout(n);
+  const t0 = performance.now();
+  const DUR = 560;
+  const step = () => {
+    const t = performance.now() - t0;
+    const tmp = Array.from({ length: n }, () => []);
+    shuffle(all).forEach((x, i) => tmp[i % n].push(x));
+    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
+    grid.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
+    grid.dataset.cols = String(cols);
+    grid.dataset.rows = String(rows);
+    grid.innerHTML = tmp.map((g, i) => `
+      <div class="pkg-card shuffling">
+        <div class="pkg-head" style="background:${GROUP_COLORS[i % GROUP_COLORS.length]}">모둠 ${i + 1}</div>
+        <div class="pkg-names" style="font-size:${rows >= 3 ? 30 : 36}px">${g.map(x => `<span>${esc(x.name)}</span>`).join('')}</div>
+      </div>`).join('');
+    if (t < DUR) { setTimeout(step, 55 + Math.floor(t / 110)); return; }
+    pickState.busy = false;
+    pickState.groups = finalGroups;
+    shuffleTagHide();
+    paintPick();
+    fitGroupNames();
+  };
+  step();
+}
+
+function shuffleTagShow(txt) {
+  const el = $('#pkShuffleTag');
+  if (!el) return;
+  el.hidden = false;
+  el.innerHTML = `<span class="em">🎲</span>${esc(txt)}`;
+}
+function shuffleTagHide() {
+  const el = $('#pkShuffleTag');
+  if (el) el.hidden = true;
 }
 
 function renderGroups() {
@@ -1428,8 +1494,39 @@ function makePairs() {
       sizes.forEach((sz, pi) => { pairs[pi] = seq.slice(i, i + sz); i += sz; });
     }
   }
-  pickState.pairs = pairs;
+  // v1.9 — 짝도 이름이 촤르르륵 섞이는 애니메이션 뒤에 보여 준다
+  const finalPairs = pairs;
+  if (pickState.noAnim) { pickState.pairs = finalPairs; paintPick(); return; }
+  pickState.busy = true;
+  pickState.pairs = null;
+  pickState.tab = 'pair';
   paintPick();
+  shuffleTagShow('짝을 섞고 있어요…');
+  const el = $('#pkPairs');
+  const n = sizes.length;
+  const { fs, ch } = pairGridParams(n);
+  const t0 = performance.now();
+  const DUR = 560;
+  const step = () => {
+    const t = performance.now() - t0;
+    const st = shuffle(all);
+    const tmp = []; let idx = 0;
+    sizes.forEach(sz => { tmp.push(st.slice(idx, idx + sz)); idx += sz; });
+    el.style.gridTemplateRows = `repeat(${Math.ceil(n / 2)}, ${ch}px)`;
+    el.innerHTML = tmp.map(pr => {
+      if (pr.length >= 2) {
+        const sep = '<span class="x">•</span>';
+        return `<div class="pkp-card shuffling${pr.length === 3 ? ' triple' : ''}" style="font-size:${fs}px;height:${ch - 4}px">${pr.map(x => `<span class="no">${x.no}</span>${esc(x.name)}`).join(sep)}</div>`;
+      }
+      return `<div class="pkp-card solo shuffling" style="font-size:${fs}px;height:${ch - 4}px"><span class="no">${pr[0].no}</span>${esc(pr[0].name)}<span class="x">혼자</span></div>`;
+    }).join('');
+    if (t < DUR) { setTimeout(step, 55 + Math.floor(t / 110)); return; }
+    pickState.busy = false;
+    pickState.pairs = finalPairs;
+    shuffleTagHide();
+    paintPick();
+  };
+  step();
 }
 
 function renderPairs() {
@@ -1470,7 +1567,7 @@ function tomorrowInfo(now) {
 }
 
 let noticeCanvas = null;
-function fitTomorrowFont(el, text, maxW = 1240, base = 52, min = 26) {
+function fitTomorrowFont(el, text, maxW = 1120, base = 45, min = 24) {
   let fs = base;
   try {
     if (!noticeCanvas) noticeCanvas = document.createElement('canvas').getContext('2d');
@@ -1508,7 +1605,7 @@ function renderDismissal() {
     const z = zones[i] || { name: slot.name, emoji: slot.emoji, members: [] };
     const members = z.members || [];
     const n = members.length;
-    const fs = n <= 4 ? 52 : n <= 7 ? 46 : n <= 10 ? 40 : n <= 14 ? 34 : n <= 18 ? 30 : 26;
+    const fs = n <= 4 ? 45 : n <= 7 ? 40 : n <= 10 ? 34 : n <= 14 ? 29 : n <= 18 ? 26 : 22;
     const tags = [];
     members.forEach(m => (m.tags || []).forEach(t => { if (!tags.includes(t)) tags.push(t); }));
     return `
@@ -1533,9 +1630,9 @@ function fitDismissalNames() {
   const scr = $('#scr-dismissal');
   if (!scr || !scr.classList.contains('active')) return;
   scr.querySelectorAll('.di-names').forEach(el => {
-    let fs = parseFloat(el.style.fontSize) || 40;
+    let fs = parseFloat(el.style.fontSize) || 34;
     let guard = 0;
-    while (el.scrollHeight > el.clientHeight + 1 && fs > 18 && guard++ < 30) {
+    while (el.scrollHeight > el.clientHeight + 1 && fs > 16 && guard++ < 30) {
       fs -= 2;
       el.style.fontSize = fs + 'px';
     }
@@ -1563,12 +1660,12 @@ function setSignal(lv) {
 
 /* ══════════════ 13. 한 줄 공지 ══════════════ */
 function noticeFont(len) {
-  if (len <= 8) return 136;
-  if (len <= 12) return 118;
-  if (len <= 18) return 96;
-  if (len <= 26) return 76;
-  if (len <= 40) return 58;
-  return 46;
+  if (len <= 8) return 117;
+  if (len <= 12) return 101;
+  if (len <= 18) return 83;
+  if (len <= 26) return 65;
+  if (len <= 40) return 50;
+  return 40;
 }
 function renderNotice() {
   const el = $('#noText');
@@ -1824,11 +1921,11 @@ function renderChecklist() {
   const cols = checkColsFor(total);
   const rows = Math.max(1, Math.ceil(list.length / cols));
   const gap = 12;
-  const GW = 1512, GH = 530;
+  const GW = 1360, GH = 530;
   const cw = (GW - gap * (cols - 1)) / cols;
   const chh = (GH - gap * (rows - 1)) / rows;
   const maxLen = Math.max(2, ...list.map(s => Array.from(String(s.name)).length));
-  const fs = Math.round(clamp(Math.min(chh * 0.42, (cw - 8) / (3.05 + maxLen * 1.03)), 16, 46) * 10) / 10;
+  const fs = Math.round(clamp(Math.min(chh * 0.42, (cw - 8) / (3.05 + maxLen * 1.03)), 16, 46) * 0.88 * 10) / 10;
   grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
   grid.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
   grid.style.gap = gap + 'px';
@@ -1847,6 +1944,7 @@ function renderChecklist() {
       <span class="ckl-no">${s.no}</span><span class="ckl-nm">${esc(s.name)}</span><span class="ckl-mark" aria-hidden="true"><span class="ckl-emoji">✅</span></span>
     </button>`;
   }).join('');
+  renderCheckReminders(true);      // 체크가 바뀌면 하루 4화면 미완료 알림(이름 전체)도 바로 갱신
 }
 function toggleCheck(no) {
   const it = activeCheckItem();
@@ -1923,9 +2021,26 @@ function fmtDueShort(due) {
   if (isNaN(d.getTime())) return '';
   return `${d.getMonth() + 1}/${d.getDate()}(${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]})`;
 }
+/* v1.9 — ‘외 N명’ 생략 없이 미완료 학생 이름을 전부 보여 준다 */
 function remNamesText(names) {
-  if (names.length <= 3) return names.join(', ');
-  return `${names.slice(0, 3).join(', ')} 외 ${names.length - 3}명`;
+  return names.join(', ');
+}
+const REM_FIT = {
+  morning: { base: 25, maxH: 296 }, break: { base: 25, maxH: 306 }, 'break-milk': { base: 24, maxH: 306 },
+  lunch: { base: 22, maxH: 146 }, 'lunch-clean': { base: 22, maxH: 244 }, dismissal: { base: 20, maxH: 88 },
+};
+/** 알림 상자에 이름이 전부 들어오도록 글씨를 줄인다 (스크롤 없음) */
+function fitCheckReminder() {
+  const el = $('#cklRem');
+  if (!el || el.hidden) return;
+  const cfg = REM_FIT[el.dataset.mode || ''] || { base: 24, maxH: 296 };
+  let fs = cfg.base;
+  el.style.setProperty('--rem-fs', fs + 'px');
+  let guard = 0;
+  while (el.scrollHeight > cfg.maxH + 1 && fs > 11 && guard++ < 40) {
+    fs -= 1;
+    el.style.setProperty('--rem-fs', fs + 'px');
+  }
 }
 /** 기한이 있고 미체크 학생이 남은 체크리스트 항목 (기한 오름차순) */
 function pendingCheckItems() {
@@ -1951,16 +2066,20 @@ function renderCheckReminders(force = false) {
   const cleanOn = scr === 'lunch' && !!$('#scr-lunch') && $('#scr-lunch').classList.contains('clean-on');
   const milkNow = scr === 'break' && !!$('#scr-break') && $('#scr-break').classList.contains('br-milk');
   const maxItems = (scr === 'dismissal' || milkNow) ? 1 : 2;
+  // v1.9: 점심 ‘다 먹는 날’ ON — 미완료 체크가 없으면 메뉴와 타이머를 가운데 정렬
+  const lunchScr = $('#scr-lunch');
+  if (lunchScr) lunchScr.classList.toggle('lu-cl-center', scr === 'lunch' && cleanOn && pending.length === 0);
   const key = [scr, cleanOn ? 'c' : '-', milkNow ? 'm' : '-', pending.map(p => `${p.id}\u0001${p.title}\u0001${p.due}\u0001${p.names.join(',')}`).join('\u0002')].join('|');
   if (!force && key === lastRemKey) return;
   lastRemKey = key;
-  if (!showOn || !pending.length) { el.hidden = true; el.innerHTML = ''; el.dataset.mode = ''; return; }
+  if (!showOn || !pending.length) { el.hidden = true; el.innerHTML = ''; el.dataset.mode = ''; el.style.removeProperty('--rem-fs'); return; }
   const shown = pending.slice(0, maxItems);
   const rest = pending.length - shown.length;
   el.hidden = false;
   el.dataset.mode = scr + (cleanOn ? '-clean' : '') + (milkNow ? '-milk' : '');
   el.innerHTML = shown.map(p => `<div class="ckl-rem-item" data-cid="${esc(p.id)}"><span class="em">✅</span><b class="t">${esc(p.title)}</b><span class="d">~${esc(fmtDueShort(p.due))}</span><span class="sep">·</span><span class="n">${esc(remNamesText(p.names))}</span></div>`).join('')
     + (rest > 0 ? `<span class="ckl-rem-more">+${rest}건</span>` : '');
+  fitCheckReminder();
 }
 
 /* ══════════════ 15. 설정 ══════════════ */
@@ -2149,6 +2268,11 @@ function bindEvents() {
     setGroupCount(pickState.groupCount + (b.id === 'pkCountPlus' ? 1 : -1));
   }));
   $('#pkRaceGo').addEventListener('click', openRaceFromPick);
+  const r42go = $('#pkRace42Go');
+  if (r42go) r42go.addEventListener('click', openRace42);
+  const r42back = $('#race42Back');
+  if (r42back) r42back.addEventListener('click', closeRace42);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRace42(); });
   $('#pkGroupGo').addEventListener('click', makeGroups);
   $('#pkPairGo').addEventListener('click', makePairs);
   $('#pkOdd').addEventListener('click', e => {
@@ -2316,7 +2440,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=180').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=190').catch(() => {});
     });
   }
 }
@@ -2340,7 +2464,8 @@ window.CTV = {
     defaultMin: lunchDefaultMin,
     clean: { state: () => ({ ...clean, done: clean.done.slice() }), toggle: cleanToggle, pill: cleanPillClick, only: cleanOnlyToggle, reset: cleanReset, render: renderLunchClean },
   },
-  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode, groupCount: setGroupCount, openRace: openRaceFromPick },
+  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode, groupCount: setGroupCount, openRace: openRaceFromPick, setNoAnim: (v) => { pickState.noAnim = !!v; }, isBusy: () => !!pickState.busy },
+  race42: { open: openRace42, close: closeRace42, isOpen: () => { const ov = $('#race42Overlay'); return !!ov && !ov.hidden; }, frameSrc: () => { const fr = $('#race42Frame'); return fr ? (fr.getAttribute('src') || '') : ''; } },
   race: {
     state: () => (raceScreen ? raceScreen.state() : null),
     enter: () => showScreen('race', { manual: true }),
@@ -2352,6 +2477,8 @@ window.CTV = {
     spinNow: (idx) => raceScreen && raceScreen.spinNow(idx),
     setFast: (raceMs, spinMs) => raceScreen && raceScreen.setFast(raceMs, spinMs),
     back: () => raceScreen && raceScreen.backToPick(),
+    closeResult: () => raceScreen && raceScreen.hideResult(),
+    sample: (n, count) => raceEngineSample(n, count),
     screen: () => raceScreen,
   },
   scoreboard: {

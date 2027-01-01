@@ -1,67 +1,233 @@
-/* race.js — 🏁 순서 정하기 (모둠 뽑기 → 🐾 동물 달리기 · 🏎️ 레이싱 · 🎡 룰렛 → 🎉 결승! 최종 순서)
-   v1.8: 모둠 뽑기에서 ‘🏁 순서 정하기’로 들어오면 지금 모둠 배정 그대로 순서를 정한다.
-   · 동물 달리기 / 레이싱 — 스타디움 배경(하늘·관중석·만국기·결승 아치) 위에 캔버스로 그린 트랙,
-     물감풍 스프라이트가 2~8모둠 엎치락뒤치락 달리고, 선두에 👑 배지·LIVE 전광판·응원 티커가 따라온다.
-   · 룰렛 — 배경의 무대 위에 남은 모둠으로 나뉜 돌림판(캔버스)을 그리고, 한 칸씩 멈춰 순위 보드에 쌓는다.
-   · 모든 모둠이 결승하면 🎉 최종 순서 카드(1~N등 · 학생 이름 전원)를 보여 준다. */
+/* race.js — 🏁 순서 정하기 v1.9 (모둠 뽑기 → 🐾 동물 달리기 · 🏎️ 자동차 레이싱 · 🎡 룰렛)
+   v1.9:
+   · 새 스타디움/서킷/낮의 놀이공원 배경 위에 새 스프라이트 8종(거북이·토끼·여우·강아지·고양이·펭귄·다람쥐·판다 / 자동차 8대)
+   · 동물 트랙 왼쪽 스타팅대 · 자동차 아스팔트 왼쪽 출발선(그리드) — 캔버스에 그린다
+   · 결승 아치는 배경 그림 오른쪽 끝에 있어 캐릭터가 앞에서 달린다 (과도한 가림 0)
+   · 시나리오 3종: 🔥 대역전 드라마형 35% · ⚡ 엎치락뒤치락 접전형 35% · 👑 끝까지 1등 유지형 30% (1등은 골고루)
+   · 결승 뒤 콤팩트 결과 모달 (흐린 레이스 화면 · 노란 1위 배너 · 이름 전원 · × 닫기 / ↻ 다시 달리기)
+   · 🎡 룰렛: 낮의 놀이공원 — 왼쪽 영역 가운데 원판(아래 잘림 0) · 모둠 이름만(동물 그림 없음) · 모둠 수에 따라 글씨 크기 자동
+     · LIVE 알약 없음 · 오른쪽 ‘순서’ 보드에 학생 이름까지 즉시 표시 (별도 결과 모달 없음) */
 import { $, $$, esc, clamp } from './util.js';
 import { raceStartSound, rouletteTickSound, rouletteWinSound, raceFanfare } from './audio.js';
 
 const STORE_KEY = 'class-tv:race';
 
-/* 모둠 색 (모둠 뽑기 6색 + 7·8모둠용 2색) */
-export const RACE_COLORS = ['#FF7E9D', '#3FA5F5', '#25BC92', '#F2A12E', '#9478FF', '#EF6685', '#F3C02E', '#2FB5C8'];
+/* 모둠 색 (0~7) */
+export const RACE_COLORS = ['#FF5A6E', '#3D9BFF', '#2FC98A', '#FF9A2E', '#9A6BFF', '#F2B705', '#16B8C8', '#FF78BE'];
 
-/* 모둠 마스코트 — 1~6모둠은 기본 동물/자동차, 7·8모둠은 색을 바꾼 친구(색조 변환) */
+/* 모둠 마스코트 — 새 v1.9 스프라이트 8종 */
 export const MASCOTS = {
   animals: [
-    { key: 'rabbit', name: '토끼', file: 'animal-1-rabbit' },
-    { key: 'dog', name: '강아지', file: 'animal-2-dog' },
-    { key: 'cat', name: '고양이', file: 'animal-3-cat' },
-    { key: 'squirrel', name: '다람쥐', file: 'animal-4-squirrel' },
-    { key: 'panda', name: '판다', file: 'animal-5-panda' },
-    { key: 'fox', name: '여우', file: 'animal-6-fox' },
-    { key: 'catpink', name: '분홍 고양이', file: 'animal-7-cat-pink' },
-    { key: 'squirrelsky', name: '하늘 다람쥐', file: 'animal-8-squirrel-sky' },
+    { key: 'turtle', name: '거북이', file: 'animal-1-turtle' },
+    { key: 'rabbit', name: '토끼', file: 'animal-2-rabbit' },
+    { key: 'fox', name: '여우', file: 'animal-3-fox' },
+    { key: 'dog', name: '강아지', file: 'animal-4-dog' },
+    { key: 'cat', name: '고양이', file: 'animal-5-cat' },
+    { key: 'penguin', name: '펭귄', file: 'animal-6-penguin' },
+    { key: 'squirrel', name: '다람쥐', file: 'animal-7-squirrel' },
+    { key: 'panda', name: '판다', file: 'animal-8-panda' },
   ],
   cars: [
-    { key: 'pink', name: '핑크카', file: 'car-1-pink' },
-    { key: 'blue', name: '블루카', file: 'car-2-blue' },
-    { key: 'green', name: '그린카', file: 'car-3-green' },
-    { key: 'orange', name: '오렌지카', file: 'car-4-orange' },
-    { key: 'purple', name: '퍼플카', file: 'car-5-purple' },
-    { key: 'red', name: '레드카', file: 'car-6-red' },
-    { key: 'yellow', name: '옐로카', file: 'car-7-yellow' },
-    { key: 'mint', name: '민트카', file: 'car-8-mint' },
+    { key: 'red', name: '빨강카', file: 'car-1-red' },
+    { key: 'blue', name: '파랑카', file: 'car-2-blue' },
+    { key: 'green', name: '초록카', file: 'car-3-green' },
+    { key: 'orange', name: '주황카', file: 'car-4-orange' },
+    { key: 'purple', name: '보라카', file: 'car-5-purple' },
+    { key: 'yellow', name: '노랑카', file: 'car-6-yellow' },
+    { key: 'teal', name: '청록카', file: 'car-7-teal' },
+    { key: 'pink', name: '분홍카', file: 'car-8-pink' },
   ],
 };
 export const THEMES = ['animals', 'cars', 'roulette'];
-export const THEME_NAME = { animals: '동물 달리기', cars: '레이싱', roulette: '룰렛' };
+export const THEME_NAME = { animals: '동물 달리기', cars: '자동차 레이싱', roulette: '룰렛' };
 export const THEME_EMOJI = { animals: '🐾', cars: '🏎️', roulette: '🎡' };
-export const MEDALS = ['🥇', '🥈', '🥉'];
+export const SCENARIOS = ['comeback', 'thriller', 'wire'];
+export const SCENARIO_NAME = { comeback: '🔥 대역전 드라마형', thriller: '⚡ 엎치락뒤치락 접전형', wire: '👑 끝까지 1등 유지형' };
+export const SCENARIO_PROB = { comeback: 0.35, thriller: 0.35, wire: 0.30 };
 
 const SPRITE_DIR = 'assets/race/';
-const BG_FILE = { animals: 'assets/race/bg-animals.webp', cars: 'assets/race/bg-cars.webp', roulette: 'assets/race/bg-roulette.webp' };
+const DUST_FILE = 'assets/race/dust.webp';
+const BG_FILE = { animals: 'assets/race/bg-stadium.webp', cars: 'assets/race/bg-circuit.webp', roulette: 'assets/race/bg-park.webp' };
 
-/* 설계 좌표(1600×900) — 트랙 캔버스는 y=TRACK_TOP 부터 아래를 덮는다.
-   배경 그림은 위로 BG_SHIFT 만큼 올려 그려서, 그림 속에 그려진 캐릭터가 있던 아래쪽을 트랙 패널이 가린다. */
-const BG_SHIFT = 40;
-const TRACK_TOP = { animals: 460, cars: 406 };   // 테마마다 배경 그림 속 캐릭터를 덮는 높이
-const START_X = 150;                              // 출발선 맨 앞(가장 가까운 레인) 위치
-const FINISH_X = 1170;
-/* 트랙 캔버스 안에서 결승 아치 기둥을 이어 그릴 위치 (배경의 체크 아치 다리와 이어짐) */
-const PILLARS = {
-  animals: [[851, 946], [1410, 1509]],
-  cars: [[980, 1068], [1442, 1540]],
+/* 무대 판(1360×640) 안 레인 중심 y — 배경 그림의 트랙 레인에 맞춘 실측값 */
+const LANES = {
+  animals: [378, 400, 424, 448, 476, 509, 544, 585],
+  cars: [388, 411, 435, 462, 492, 525, 559, 596],
 };
-const FINISH_STRIP = [FINISH_X - 24, FINISH_X + 24];
+const STAGE_W = 1360, STAGE_H = 640;
+const FINISH_X = { animals: 1070, cars: 1055 };
+const START_X = { animals: 218, cars: 216 };
+const ANIMAL_STEP = 12;         // 동물 스타팅대를 레인 순서대로 살짝 비스듬히
+const CAR_GRID_STEP = 44;
+const DROP_Y = 24;              // 캐릭터 중심을 레인 중심보다 살짝 위로 (발이 레인 위에 닿도록)
 
-/* 룰렛 돌림판 — 배경(roulette.png)에 그려진 돌림판을 정확히 덮는 원 */
-const WHEEL_BOX = { left: 155, top: 81, size: 740 };
-const WHEEL_C = { x: 370, y: 370 };     // 캔버스 안 중심 (= 화면 525, 451)
-const WHEEL_R = 356;                      // 바깥 금테 반지름
-const WHEEL_SLICE_R = 308;                // 칸(조각) 반지름
-const WHEEL_HUB_R = 110;
+/* 룰렛 원판 (무대 판 안 왼쪽 영역 가운데) */
+const WHEEL_BOX = { left: 103, top: 88, size: 470 };
+const WHEEL_C = 235;            // 캔버스(470) 안 중심
+const WHEEL_R = 229;
+
+/* ───── 시나리오 엔진 (DOM 없이 순수 계산 — 검증에서 분포를 샘플링한다) ───── */
+const GRID_M = 100;             // 경기 시간 τ 0~1 을 100칸으로
+
+function normalizeShape(v) {
+  const M = GRID_M;
+  const s = new Float64Array(M + 1);
+  let acc = 0;
+  for (let m = 1; m <= M; m++) { acc += (v[m - 1] + v[m]) / 2; s[m] = acc; }
+  const total = s[M] || 1;
+  for (let m = 0; m <= M; m++) s[m] = s[m] / total;
+  return s;
+}
+
+function makeShapes(scenario, n, w, rng) {
+  const M = GRID_M;
+  const shapes = [];
+  for (let i = 0; i < n; i++) {
+    const v = new Float64Array(M + 1);
+    if (scenario === 'comeback' && i === w) {
+      // 초반에는 천천히, 후반(68~76%쯤)부터 막판 스퍼트로 치고 나온다
+      const t0 = 0.68 + rng() * 0.08;
+      const steep = 0.045 + rng() * 0.03;
+      for (let m = 0; m <= M; m++) {
+        const t = m / M;
+        const sig = 1 / (1 + Math.exp(-(t - t0) / steep));
+        v[m] = 0.58 + 1.85 * sig;
+      }
+    } else if (scenario === 'wire' && i === w) {
+      // 초반부터 앞서 나가 끝까지 1등을 지킨다
+      const t0 = 0.26 + rng() * 0.14;
+      for (let m = 0; m <= M; m++) {
+        const t = m / M;
+        const sig = 1 / (1 + Math.exp((t - t0) / 0.08));
+        v[m] = 1.04 + 0.62 * sig;
+      }
+    } else {
+      const amp = scenario === 'thriller' ? 0.28 + rng() * 0.24 : 0.09 + rng() * 0.16;
+      const f1 = scenario === 'thriller' ? 1.05 + rng() * 1.55 : 0.65 + rng() * 1.0;
+      const p1 = rng() * Math.PI * 2;
+      const f2 = 1.6 + rng() * 2.4, p2 = rng() * Math.PI * 2;
+      const amp2 = amp * 0.42;
+      const tilt = (rng() - 0.5) * 0.22;
+      for (let m = 0; m <= M; m++) {
+        const t = m / M;
+        v[m] = Math.max(0.22, 1 + amp * Math.sin(2 * Math.PI * f1 * t + p1) + amp2 * Math.sin(2 * Math.PI * f2 * t + p2) + tilt * (t - 0.5));
+      }
+    }
+    shapes.push(normalizeShape(v));
+  }
+  return shapes;
+}
+
+function rankAt(P, m, i) {
+  let ahead = 0;
+  for (let j = 0; j < P.length; j++) if (j !== i && P[j][m] > P[i][m]) ahead += 1;
+  return ahead;                 // 0 = 1위
+}
+
+export function pickScenario(rng = Math.random) {
+  const r = rng();
+  return r < SCENARIO_PROB.comeback ? 'comeback' : r < SCENARIO_PROB.comeback + SCENARIO_PROB.thriller ? 'thriller' : 'wire';
+}
+
+/** 한 경기의 궤적을 만든다. 반환: {scenario, winner, n, P, A, finalRank, finishTau, tauMax, leadChanges, leadChangeAt, leaders} */
+export function generateRace(n, rng = Math.random) {
+  n = clamp(Math.floor(Number(n) || 1), 1, 8);
+  const M = GRID_M;
+  if (n === 1) {
+    const P = [new Float64Array(M + 1)]; for (let m = 0; m <= M; m++) P[0][m] = m / M;
+    return { scenario: 'wire', winner: 0, n, P, A: new Float64Array([1]), finalRank: [1], finishTau: [1], tauMax: 1, leadChanges: 0, leadChangeAt: [], leaders: new Int16Array(M + 1) };
+  }
+  const w = Math.floor(rng() * n) % n;
+  const scenario = pickScenario(rng);
+  for (let attempt = 0; attempt < 900; attempt++) {
+    const shapes = makeShapes(scenario, n, w, rng);
+    const others = [];
+    for (let i = 0; i < n; i++) if (i !== w) others.push(i);
+    for (let k = others.length - 1; k > 0; k--) { const j = Math.floor(rng() * (k + 1)); [others[k], others[j]] = [others[j], others[k]]; }
+    const finalRank = new Array(n).fill(0);
+    finalRank[w] = 1;
+    others.forEach((gi, idx) => { finalRank[gi] = idx + 2; });
+    const A = new Float64Array(n);
+    for (let i = 0; i < n; i++) A[i] = i === w ? 1 : 1 - (0.006 + 0.012 * (finalRank[i] - 2) + rng() * 0.004);
+    const P = [];
+    for (let i = 0; i < n; i++) {
+      const arr = new Float64Array(M + 1);
+      for (let m = 0; m <= M; m++) arr[m] = Math.min(1, A[i] * shapes[i][m]);
+      P.push(arr);
+    }
+    const leaders = new Int16Array(M + 1);
+    for (let m = 0; m <= M; m++) {
+      let li = 0;
+      for (let i = 1; i < n; i++) if (P[i][m] > P[li][m] + 1e-12) li = i;
+      leaders[m] = li;
+    }
+    const changes = [];
+    for (let m = 7; m <= M; m++) if (leaders[m] !== leaders[m - 1]) changes.push(m);
+    let ok = false;
+    if (scenario === 'comeback') {
+      const rank65 = rankAt(P, 65, w) + 1;
+      let wLeadFrom = -1;
+      for (let m = 80; m <= M; m++) if (leaders[m] === w) { wLeadFrom = m; break; }
+      let holds = wLeadFrom >= 0;
+      if (holds) for (let m = wLeadFrom; m <= M; m++) if (leaders[m] !== w) { holds = false; break; }
+      ok = rank65 > n / 2 + 0.01 && leaders[80] !== w && holds && wLeadFrom >= 82 && wLeadFrom <= 97;
+    } else if (scenario === 'thriller') {
+      ok = changes.length >= 4 && changes.length <= 6 && leaders[M] === w && changes[changes.length - 1] <= M - 2;
+    } else {
+      let holds = true;
+      for (let m = 6; m <= M; m++) if (leaders[m] !== w) { holds = false; break; }
+      ok = holds && changes.length === 0;
+    }
+    if (!ok) continue;
+    // 결승선 통과 시간 — 1등은 정확히 τ=1, 나머지는 최종 순위 순서대로 조금씩 늦게
+    const finishTau = new Array(n);
+    finishTau[w] = 1;
+    others.forEach((gi, idx) => { finishTau[gi] = 1 + 0.035 + idx * 0.024 + rng() * 0.008; });
+    const tauMax = Math.max(...finishTau) + 0.012;
+    return { scenario, winner: w, n, P, A, finalRank, finishTau, tauMax, leadChanges: changes.length, leadChangeAt: changes, leaders };
+  }
+  /* 아주 드문 실패 — 결정적 궤적으로 대체 */
+  return generateRaceFallback(n, scenario, w);
+}
+
+function generateRaceFallback(n, scenario, w) {
+  const M = GRID_M;
+  const P = [];
+  const leaders = new Int16Array(M + 1);
+  const A = new Float64Array(n).fill(0.97);
+  A[w] = 1;
+  for (let i = 0; i < n; i++) {
+    const arr = new Float64Array(M + 1);
+    for (let m = 0; m <= M; m++) {
+      const t = m / M;
+      let p;
+      if (i === w) p = scenario === 'comeback' ? (t < 0.8 ? 0.55 * (t / 0.8) : 0.55 + 0.45 * ((t - 0.8) / 0.2)) : scenario === 'wire' ? Math.min(1, t * 1.02) : t;
+      else p = Math.min(0.99, t * (0.86 + 0.07 * ((i + 1) % 3)));
+      arr[m] = Math.min(1, p);
+    }
+    P.push(arr);
+  }
+  for (let m = 0; m <= M; m++) { let li = 0; for (let i = 1; i < n; i++) if (P[i][m] > P[li][m]) li = i; leaders[m] = li; }
+  const finishTau = new Array(n).fill(1.08);
+  finishTau[w] = 1;
+  for (let i = 0; i < n; i++) if (i !== w) finishTau[i] = 1.04 + 0.02 * i;
+  return { scenario, winner: w, n, P, A, finalRank: Array.from({ length: n }, (_, i) => (i === w ? 1 : i + 2)), finishTau, tauMax: Math.max(...finishTau) + 0.01, leadChanges: 0, leadChangeAt: [], leaders };
+}
+
+function progressAt(race, i, tau) {
+  if (tau <= 1) {
+    const x = Math.max(0, tau) * GRID_M;
+    const i0 = Math.min(GRID_M - 1, Math.floor(x));
+    const f = clamp(x - i0, 0, 1);
+    const a = race.P[i][i0], b = race.P[i][i0 + 1];
+    return a + (b - a) * f;
+  }
+  const ft = race.finishTau[i];
+  if (tau >= ft - 1e-9) return 1;
+  const A = race.A[i];
+  const u = clamp((tau - 1) / Math.max(1e-6, ft - 1), 0, 1);
+  return Math.min(1, A + (1 - A) * (u * (2 - u)));
+}
 
 function josa(name) {
   const s = String(name || '').trim();
@@ -72,6 +238,12 @@ function josa(name) {
 }
 function pad2(n) { return n < 10 ? '0' + n : String(n); }
 
+/* 레인 고르기 — 8레인 중 모둠 수에 맞게 고르게 분배 */
+function laneIndexFor(i, n) {
+  if (n <= 1) return 3;
+  return clamp(Math.round((i + 0.5) * 8 / n - 0.5), 0, 7);
+}
+
 export class RaceScreen {
   constructor({ getGroups, onBackToPick } = {}) {
     this.getGroups = getGroups || (() => []);
@@ -81,21 +253,21 @@ export class RaceScreen {
     this.phase = 'idle';            // idle | run | spin | done
     this.racers = [];
     this.finishOrder = [];
-    this.remaining = [];            // 룰렛 — 아직 안 뽑힌 모둠 index
-    this.ranking = [];              // 룰렛 — 뽑힌 순서
+    this.remaining = [];
+    this.ranking = [];
     this.rot = 0;
-    this.targetMs = 9500;           // 달리기 목표 시간 (테스트에서 줄일 수 있다)
-    this.spinMs = 5200;             // 룰렛 회전 시간
+    this.targetMs = 9500;
+    this.spinMs = 5200;
     this._raf = 0;
     this._spinRaf = 0;
-    this._img = new Map();
     this._lastHud = '';
     this._lastLive = '';
+    this._race = null;
+    this._marks = null;
     this._loadState();
     this._bind();
   }
 
-  /* ───────── 저장 (테마 · 효과음) ───────── */
   _loadState() {
     try {
       const o = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
@@ -125,6 +297,13 @@ export class RaceScreen {
     this._stopRace();
     this._stopSpin();
     $('#rcResult').hidden = true;
+    $('#scr-race').classList.remove('showing-result');
+  }
+
+  _setPhase(phase) {
+    this.phase = phase;
+    const scr = $('#scr-race');
+    if (scr) scr.dataset.phase = phase;
   }
 
   _syncThemeUI() {
@@ -149,6 +328,8 @@ export class RaceScreen {
     $('#rcAgainLabel').textContent = isR ? '처음부터' : '다시 뽑기';
     const badge = $('#rcBadgeText');
     if (badge) badge.textContent = `${this.n}개 모둠 · ${THEME_NAME[this.theme]}`;
+    const bEm = $('#rcBadge .rc-em');
+    if (bEm) bEm.textContent = this.theme === 'roulette' ? '🎡' : '🏁';
   }
 
   /* ───────── 처음 상태로 ───────── */
@@ -157,15 +338,17 @@ export class RaceScreen {
     this._stopSpin();
     $('#rcResult').hidden = true;
     $('#scr-race').classList.remove('showing-result');
-    this.phase = 'idle';
+    this._setPhase('idle');
     this.finishOrder = [];
     this.ranking = [];
     this.rot = 0;
+    this._leadIdx = -2;
     this._lastHud = ''; this._lastLive = '';
     if (rebuild || !this.racers.length) this._buildRacers();
-    else this.racers.forEach(r => { r.p = 0; r.finished = false; r.el.classList.remove('run', 'boost', 'lead'); });
+    else this.racers.forEach(r => { r.p = 0; r.finished = false; r.rank = 0; r.el.classList.remove('run', 'boost', 'lead'); });
     this.remaining = this.groups.map(g => g.i);
     if (this.theme === 'roulette') {
+      this._clearMarks();
       this._buildBoard();
       this._drawWheel();
     } else {
@@ -179,17 +362,7 @@ export class RaceScreen {
   }
 
   /* ───────── 🐾🏎️ 달리기 — 레이서 만들기 ───────── */
-  _mascotOf(i) {
-    const list = MASCOTS[this.theme === 'roulette' ? 'animals' : this.theme] || MASCOTS.animals;
-    return list[i % list.length];
-  }
   _spriteUrl(file) { return `${SPRITE_DIR}${file}.webp`; }
-
-  _band(theme) {
-    return theme === 'cars'
-      ? { top: 514, bottom: 702, sTop: 0.68, sBot: 1.0, base: 138 }
-      : { top: 520, bottom: 700, sTop: 0.68, sBot: 1.0, base: 124 };
-  }
 
   _buildRacers() {
     const box = $('#rcRunners');
@@ -197,29 +370,28 @@ export class RaceScreen {
     this.racers = [];
     const n = this.n;
     const theme = this.theme === 'cars' ? 'cars' : 'animals';
-    const band = this._band(theme);
+    const lanes = LANES[theme];
+    const base = theme === 'cars' ? 122 : 112;
     for (let i = 0; i < n; i++) {
       const g = this.groups[i];
       const m = MASCOTS[theme][i % MASCOTS[theme].length];
-      const t = n > 1 ? i / (n - 1) : 0.5;
-      const scale = band.sTop + (band.sBot - band.sTop) * t;
-      const y = band.top + (band.bottom - band.top) * t;      // 발(바닥) 기준선
-      const w = Math.round(band.base * scale);
-      const h = w;
+      const li = laneIndexFor(i, n);
+      const y = lanes[li];
+      const scale = 0.93 + 0.10 * (li / 7);
+      const w = Math.round(base * scale);
+      const x0 = theme === 'cars' ? START_X.cars + (n - 1 - i) * CAR_GRID_STEP : START_X.animals + li * ANIMAL_STEP;
       const el = document.createElement('div');
       el.className = 'rc-runner';
       el.dataset.i = String(i);
       el.dataset.group = String(g.i);
       el.style.width = w + 'px';
-      el.style.height = h + 'px';
-      el.style.zIndex = String(10 + i);
-      el.innerHTML = `<div class="rc-tag" style="background:${g.color}"><span class="rc-crown">👑</span><b>${esc(g.label)}</b><span class="rc-tag-m">${esc(m.name)}</span></div>`
-        + `<div class="rc-puff"><i></i><i></i><i></i></div>`
-        + `<img class="rc-spr" src="${this._spriteUrl(m.file)}" alt="${esc(g.label)} ${esc(m.name)}" draggable="false">`;
+      el.style.height = w + 'px';
+      el.innerHTML = `<img class="rc-dust" src="${DUST_FILE}" alt="" draggable="false">`
+        + `<img class="rc-spr" src="${this._spriteUrl(m.file)}" alt="${esc(g.label)} ${esc(m.name)}" draggable="false">`
+        + `<div class="rc-tag" style="--gc:${g.color}"><span class="rc-crown">👑</span><span class="rc-gdot"></span><span class="rc-tagname">${esc(g.label)} ${esc(m.name)}</span></div>`;
       box.appendChild(el);
-      const x0 = START_X + (n - 1 - i) * 58;
       this.racers.push({
-        i, g, m, el, w, h, y, scale, x0,
+        i, g, m, el, w, h: w, y, li, scale, x0,
         tagEl: el.querySelector('.rc-tag'),
         p: 0, finished: false, rank: 0,
         name: `${g.label} ${m.name}`, shortName: g.label,
@@ -228,27 +400,23 @@ export class RaceScreen {
   }
 
   _placeRacer(r) {
-    const x = r.x0 + (FINISH_X - r.x0) * r.p;
-    r.el.style.transform = `translate(${(x - r.w / 2).toFixed(1)}px, ${(r.y - r.h).toFixed(1)}px)`;
+    const theme = this.theme === 'cars' ? 'cars' : 'animals';
+    const fx = FINISH_X[theme];
+    const x = r.x0 + (fx - r.x0) * r.p;
+    r.el.style.transform = `translate(${(x - r.w / 2).toFixed(1)}px, ${(r.y - DROP_Y - r.w / 2).toFixed(1)}px)`;
   }
 
   /* ───────── 🏁 출발! ───────── */
   start() {
-    if (this.theme === 'roulette') return;
-    if (this.phase === 'run') return;
+    if (this.theme === 'roulette') return false;
+    if (this.phase === 'run') return false;
     if (this.phase === 'done') this.reset(false);
     if (!this.racers.length) this._buildRacers();
-    this.phase = 'run';
+    this._race = generateRace(this.n, Math.random);
+    this._setPhase('run');
     this.finishOrder = [];
     this.racers.forEach(r => {
       r.p = 0; r.finished = false; r.rank = 0;
-      r.T = this.targetMs * (0.84 + Math.random() * 0.22) / 1000;     // 목표 결승 시간(초)
-      r.w1 = 1.0 + Math.random() * 0.9;
-      r.w2 = 2.3 + Math.random() * 1.8;
-      r.ph1 = Math.random() * 6.283;
-      r.ph2 = Math.random() * 6.283;
-      r.burstUntil = 0;
-      r.nextBurst = 0.5 + Math.random() * 1.1;
       r.el.classList.remove('lead', 'boost');
       r.el.classList.add('run');
       this._placeRacer(r);
@@ -264,53 +432,44 @@ export class RaceScreen {
       if (this.phase === 'run') this._raf = requestAnimationFrame(step);
     };
     this._raf = requestAnimationFrame(step);
+    return true;
   }
 
   _tickRace(now) {
-    const dt = clamp((now - this._last) / 1000, 0, 0.06);
-    this._last = now;
-    const t = (now - this.t0) / 1000;
+    const race = this._race;
+    if (!race) return;
     const T = this.targetMs / 1000;
-    let anyRunning = false;
+    const tau = Math.min(race.tauMax, (now - this.t0) / 1000 / T);
+    let allDone = true;
     for (const r of this.racers) {
       if (r.finished) continue;
-      anyRunning = true;
-      // 돌발 부스터 — 가끔씩 확 치고 나간다 (엎치락뒤치락)
-      if (t > r.nextBurst && t < T * 0.86) {
-        r.burstUntil = t + 0.5 + Math.random() * 0.45;
-        r.nextBurst = t + 0.9 + Math.random() * 1.5;
-        r.el.classList.add('boost');
-      }
-      if (r.burstUntil && t > r.burstUntil) { r.burstUntil = 0; r.el.classList.remove('boost'); }
-      const wave = 0.5 * Math.sin(r.w1 * t + r.ph1) + 0.3 * Math.sin(r.w2 * t + r.ph2);
-      const boost = r.burstUntil ? 0.8 : 0;
-      const base = 1 / r.T;
-      const catchUp = (t / T - r.p) * 0.24;             // 시간표보다 뒤처지면 따라잡는 힘
-      let v = base * (1 + wave + boost) + catchUp;
-      if (v < base * 0.3) v = base * 0.3;
-      if (t > T * 1.5) v += (0.9 / T) + (t - T * 1.5) * (0.5 / T);   // 오래 끌면 마무리
-      r.p += v * dt;
-      if (r.p >= 1) {
+      const p = progressAt(race, r.i, tau);
+      r.p = p;
+      if (p >= 1 - 1e-9) {
         r.p = 1;
         r.finished = true;
         r.rank = this.finishOrder.length + 1;
         this.finishOrder.push(r.i);
         r.el.classList.remove('run', 'boost');
+      } else {
+        allDone = false;
       }
       this._placeRacer(r);
     }
     this._paintRaceHud();
-    if (!anyRunning || this.finishOrder.length >= this.racers.length) this._finishRace();
+    if (allDone || this.finishOrder.length >= this.racers.length) this._finishRace();
   }
 
   _finishRace() {
     if (this.phase !== 'run') return;
-    this.phase = 'done';
+    this._setPhase('done');
     this._stopRace();
-    this.racers.forEach(r => { r.el.classList.remove('run', 'boost'); r.el.classList.remove('lead'); });
+    this.racers.forEach(r => { r.p = 1; r.finished = true; r.el.classList.remove('run', 'boost', 'lead'); this._placeRacer(r); });
     if (this.soundOn) raceFanfare();
     this._paintRaceHud();
-    setTimeout(() => { if (this.phase === 'done' && this.theme !== 'roulette') this.showResult(this.finishOrder.slice()); }, 700);
+    setTimeout(() => {
+      if (this.phase === 'done' && this.theme !== 'roulette' && this.finishOrder.length === this.racers.length) this.showResult(this.finishOrder.slice());
+    }, 750);
   }
 
   _stopRace() {
@@ -318,7 +477,6 @@ export class RaceScreen {
     this._raf = 0;
   }
 
-  /* 지금 순위 (끝난 사람은 결승 순서대로, 나머지는 진행률 순) */
   _rankingNow() {
     const done = this.finishOrder.map(i => this.racers[i]);
     const rest = this.racers.filter(r => !r.finished).sort((a, b) => (b.p - a.p) || (a.i - b.i));
@@ -338,24 +496,21 @@ export class RaceScreen {
     const n = this.n;
     const order = this._rankingNow();
     const leader = order[0];
-    // LIVE 전광판
     let live;
     if (this.phase === 'idle') live = '출발 준비!';
     else if (leader && (this.phase === 'run' ? leader.p > 0.001 : true)) live = `1위 ${leader.name}!`;
     else live = '출발 준비!';
     if (live !== this._lastLive) { this._lastLive = live; $('#rcLiveText').textContent = live; }
-    // 리더 왕관 배지
     const leadIdx = this.phase === 'idle' ? -1 : (leader ? leader.i : -1);
     if (this._leadIdx !== leadIdx) {
       this._leadIdx = leadIdx;
       this.racers.forEach(r => r.el.classList.toggle('lead', r.i === leadIdx));
     }
-    // 티커 + 순위 알약
     const key = `${this.phase}|${order.map(r => r.i).join(',')}`;
     if (key === this._lastHud) return;
     this._lastHud = key;
     $('#rcRanks').dataset.n = String(n);
-    $('#rcRanks').innerHTML = order.map((r, k) => `<span class="rc-rpill${k === 0 && this.phase !== 'idle' ? ' first' : ''}" style="--gc:${r.g.color}"><b>${k + 1}위</b>${esc(r.shortName)}</span>`).join('');
+    $('#rcRanks').innerHTML = order.map((r, k) => `<span class="rc-rpill${k === 0 && this.phase !== 'idle' ? ' first' : ''}" style="--gc:${r.g.color}"><b>${k + 1}위</b><span class="rc-gdot"></span>${esc(r.shortName)}</span>`).join('');
     let tick;
     if (this.phase === 'idle') tick = `${n}개 모둠이 트랙에 나왔어요! 출발! 을 눌러 주세요!`;
     else if (this.phase === 'run' && leader) tick = `${leader.name}${josa(leader.name)} 1등으로 질주 중! 다 같이 응원해요!`;
@@ -376,8 +531,8 @@ export class RaceScreen {
     if (this.phase === 'spin') { live = '두구두구…'; tick = '돌림판이 빙글빙글 돌아가요! 두구두구…'; }
     else if (done.length) {
       const last = done[done.length - 1];
-      live = `${done.length}등 ${last.name}!`;
-      tick = left ? `${done.length}등은 ${last.name}! 남은 모둠 ${left}개 — 다음 순서를 뽑아요!` : `${done.length}등은 ${last.name}!`;
+      live = `${done.length}번 ${last.name}!`;
+      tick = left ? `${done.length}번은 ${last.name}! 남은 모둠 ${left}개 — 다음 순서를 뽑아요!` : `${done.length}번은 ${last.name}! 순서가 모두 정해졌어요!`;
     }
     if (live !== this._lastLive) { this._lastLive = live; $('#rcLiveText').textContent = live; }
     const key = `${this.phase}|${this.ranking.join(',')}|${this.remaining.join(',')}`;
@@ -385,7 +540,7 @@ export class RaceScreen {
     this._lastHud = key;
     const ranks = $('#rcRanks');
     ranks.dataset.n = String(n);
-    ranks.innerHTML = done.map((r, k) => `<span class="rc-rpill done" style="--gc:${r.g.color}"><b>${k + 1}등</b>${esc(r.shortName)}</span>`).join('');
+    ranks.innerHTML = done.map((r, k) => `<span class="rc-rpill done${k === 0 ? ' first' : ''}" style="--gc:${r.g.color}"><b>${k + 1}번</b><span class="rc-gdot"></span>${esc(r.shortName)}</span>`).join('');
     const tk = $('#rcTickerText');
     if (tk && tk.textContent !== tick) tk.textContent = tick;
     this._paintBoard();
@@ -405,133 +560,118 @@ export class RaceScreen {
       const gi = this.ranking[k];
       if (gi != null) {
         const r = this.racers[gi];
-        html += `<div class="rc-brow on" data-rank="${k + 1}" style="--gc:${r.g.color}"><span class="rc-bno">${k < 3 ? MEDALS[k] : (k + 1) + '등'}</span><b>${esc(r.name)}</b><img src="${this._spriteUrl(r.m.file)}" alt=""></div>`;
+        const names = r.g.names.length ? r.g.names.join(' · ') : '(이름 없음)';
+        html += `<div class="rc-brow filled n${k + 1}" data-rank="${k + 1}" data-group="${gi + 1}" style="--gc:${r.g.color}">`
+          + `<span class="rc-bno">${k + 1}번</span>`
+          + `<span class="rc-gchip" style="background:${r.g.color}">${esc(r.g.label)}</span>`
+          + `<span class="rc-bnames">${esc(names)}</span></div>`;
       } else {
-        html += `<div class="rc-brow"><span class="rc-bno">${k + 1}등</span><b class="q">?</b></div>`;
+        html += `<div class="rc-brow pending" data-rank="${k + 1}"><span class="rc-bno">${k + 1}번</span><span class="rc-gchip">?</span><span class="rc-bnames q">아직 안 뽑음</span></div>`;
       }
     }
     list.innerHTML = html;
   }
 
-  _wheelImg(file) {
-    const url = this._spriteUrl(file);
-    if (this._img.has(url)) return this._img.get(url);
-    const im = new Image();
-    im.src = url;
-    this._img.set(url, im);
-    return im;
+  _wheelFontSize(m) {
+    // 모둠 수(2~8)에 따라 원판 안 글씨 크기를 자동으로 — 칸 호 길이에 맞춘다
+    const rLabel = 142;
+    const chord = 2 * rLabel * Math.sin(Math.PI / Math.max(1, m));
+    let w100 = 260;
+    try {
+      const cv = $('#rcWheel');
+      const ctx = cv ? cv.getContext('2d') : null;
+      if (ctx) { ctx.save(); ctx.font = '400 100px Mapo, "Noto Color Emoji", sans-serif'; w100 = ctx.measureText(`${Math.max(2, m)}모둠`).width || 260; ctx.restore(); }
+    } catch (e) { /* 무시 */ }
+    return Math.round(clamp(100 * (chord * 0.88) / w100, 18, 56));
   }
 
   _drawWheel() {
     const cv = $('#rcWheel');
     if (!cv) return;
-    const ctx = cv.getContext('2d');
     const S = 2;
     if (cv.width !== WHEEL_BOX.size * S) { cv.width = WHEEL_BOX.size * S; cv.height = WHEEL_BOX.size * S; }
+    const ctx = cv.getContext('2d');
     ctx.setTransform(S, 0, 0, S, 0, 0);
     ctx.clearRect(0, 0, WHEEL_BOX.size, WHEEL_BOX.size);
-    const cx = WHEEL_C.x, cy = WHEEL_C.y;
+    const C = WHEEL_C, R = WHEEL_R;
     const rem = this.remaining;
     const m = rem.length;
 
-    // 바깥 금테
-    const grad = ctx.createLinearGradient(cx - WHEEL_R, cy - WHEEL_R, cx + WHEEL_R, cy + WHEEL_R);
-    grad.addColorStop(0, '#FFF0A0'); grad.addColorStop(0.45, '#F7C53E'); grad.addColorStop(1, '#D98A16');
-    ctx.beginPath(); ctx.arc(cx, cy, WHEEL_R, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-    ctx.lineWidth = 5; ctx.strokeStyle = '#A9660E'; ctx.stroke();
-    // 전구 24개
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * Math.PI * 2 + this.rot * 0.0;
-      const bx = cx + Math.cos(a) * (WHEEL_R - 19), by = cy + Math.sin(a) * (WHEEL_R - 19);
-      ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fillStyle = k % 2 ? '#FFFBE0' : '#FFE57A'; ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(210,150,30,.75)'; ctx.stroke();
+    // 바깥 흰 링
+    ctx.beginPath(); ctx.arc(C, C, R, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = '#D5EBFF'; ctx.stroke();
+    // 전구 점 28개
+    const bulbs = ['#FFD166', '#FF8A8A', '#6EC1FF', '#6EDBA6', '#C5A3FF'];
+    for (let i = 0; i < 28; i++) {
+      const a = -Math.PI / 2 + i * (Math.PI * 2 / 28);
+      const x = C + Math.cos(a) * (R - 15), y = C + Math.sin(a) * (R - 15);
+      ctx.beginPath(); ctx.arc(x, y, 6.4, 0, Math.PI * 2);
+      ctx.fillStyle = bulbs[i % bulbs.length]; ctx.fill();
+      ctx.lineWidth = 2.2; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x - 1.9, y - 1.9, 2.1, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fill();
     }
-    // 안쪽 어두운 테
-    ctx.beginPath(); ctx.arc(cx, cy, WHEEL_SLICE_R + 7, 0, Math.PI * 2); ctx.fillStyle = '#B97412'; ctx.fill();
-    ctx.lineWidth = 4; ctx.strokeStyle = '#8F560C'; ctx.stroke();
-
+    // 모둠 칸 (색 + 모둠 이름만 — 동물 그림 없음)
     if (m > 0) {
       const slice = (Math.PI * 2) / m;
+      const RW = R - 30;
+      const seg = slice;
       for (let k = 0; k < m; k++) {
         const gi = rem[k];
         const g = this.groups[gi];
-        const a0 = -Math.PI / 2 + this.rot + k * slice;
-        const a1 = a0 + slice;
-        // 칸 색 (모둠 색 → 밝은 쪽 그라데이션)
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, WHEEL_SLICE_R, a0, a1); ctx.closePath();
-        const rg = ctx.createRadialGradient(cx, cy, WHEEL_HUB_R, cx, cy, WHEEL_SLICE_R);
-        rg.addColorStop(0, this._lighten(g.color, 0.28));
-        rg.addColorStop(0.55, g.color);
-        rg.addColorStop(1, this._darken(g.color, 0.12));
-        ctx.fillStyle = rg; ctx.fill();
-        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.stroke();
+        const mid = -Math.PI / 2 + this.rot + (k + 0.5) * seg;
+        const a0 = mid - seg / 2, a1 = mid + seg / 2;
+        ctx.beginPath(); ctx.moveTo(C, C); ctx.arc(C, C, RW, a0, a1); ctx.closePath();
+        ctx.fillStyle = g.color; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+        // 입체감 — 가장자리 그라데이션
+        const grd = ctx.createLinearGradient(C + Math.cos(a0) * RW, C + Math.sin(a0) * RW, C + Math.cos(a1) * RW, C + Math.sin(a1) * RW);
+        grd.addColorStop(0, 'rgba(255,255,255,.22)'); grd.addColorStop(0.55, 'rgba(255,255,255,0)'); grd.addColorStop(1, 'rgba(0,0,0,.10)');
+        ctx.beginPath(); ctx.moveTo(C, C); ctx.arc(C, C, RW, a0, a1); ctx.closePath();
+        ctx.fillStyle = grd; ctx.fill();
       }
-      // 칸마다 모둠 이름 + 마스코트
+      const fs = this._wheelFontSize(m);
       for (let k = 0; k < m; k++) {
         const gi = rem[k];
         const g = this.groups[gi];
-        const r = this.racers[gi] || { m: MASCOTS.animals[gi % 8], name: `${g.label}` };
-        const mascot = r.m || this._mascotOf(gi);
-        const mid = -Math.PI / 2 + this.rot + (k + 0.5) * slice;
-        const lx = cx + Math.cos(mid) * (WHEEL_SLICE_R - 74);
-        const ly = cy + Math.sin(mid) * (WHEEL_SLICE_R - 74);
-        // 글자 — 칸 바깥쪽(화면과 같은 수평 방향이라 읽기 쉽다)
+        const mid = -Math.PI / 2 + this.rot + (k + 0.5) * seg;
         ctx.save();
-        ctx.font = '400 43px Mapo, "Noto Color Emoji", sans-serif';
+        ctx.translate(C, C);
+        ctx.rotate(mid + Math.PI / 2);
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 10; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(40,20,60,.6)';
-        ctx.strokeText(g.label, lx, ly);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(g.label, lx, ly);
+        ctx.font = `400 ${fs}px Mapo, "Noto Color Emoji", sans-serif`;
+        ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = 'rgba(60,34,10,.86)';
+        ctx.strokeText(g.label, 0, -142);
+        ctx.fillStyle = '#FFFFFF'; ctx.fillText(g.label, 0, -142);
         ctx.restore();
-        // 작은 마스코트 그림 (안쪽)
-        const im = this._wheelImg(mascot.file);
-        if (im && im.complete && im.naturalWidth) {
-          const sz = 96;
-          const mx = cx + Math.cos(mid) * (WHEEL_SLICE_R - 158);
-          const my = cy + Math.sin(mid) * (WHEEL_SLICE_R - 158);
-          ctx.drawImage(im, mx - sz / 2, my - sz / 2, sz, sz);
-        }
       }
+      // 가운데 흰 원 (돌리기 버튼이 위를 덮는다)
+      ctx.beginPath(); ctx.arc(C, C, 66, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = '#FFE2A6'; ctx.stroke();
+      // 유리 광택
+      const gl = ctx.createRadialGradient(C - 60, C - 74, 14, C - 60, C - 74, 176);
+      gl.addColorStop(0, 'rgba(255,255,255,.42)'); gl.addColorStop(0.45, 'rgba(255,255,255,.10)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.beginPath(); ctx.arc(C, C, RW, 0, Math.PI * 2); ctx.fillStyle = gl; ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(C, C, 66, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.lineWidth = 5; ctx.strokeStyle = '#FFE2A6'; ctx.stroke();
     }
-
-    // 가운데 허브 (돌리기 버튼이 가운데를 덮는다)
-    const hg = ctx.createLinearGradient(cx - WHEEL_HUB_R, cy - WHEEL_HUB_R, cx + WHEEL_HUB_R, cy + WHEEL_HUB_R);
-    hg.addColorStop(0, '#FFF2A8'); hg.addColorStop(1, '#E19A1F');
-    ctx.beginPath(); ctx.arc(cx, cy, WHEEL_HUB_R, 0, Math.PI * 2); ctx.fillStyle = hg; ctx.fill();
-    ctx.lineWidth = 5; ctx.strokeStyle = '#A9660E'; ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy, WHEEL_HUB_R - 18, 0, Math.PI * 2); ctx.fillStyle = '#FFF9EA'; ctx.fill();
-  }
-
-  _lighten(hex, f) { return this._mix(hex, '#FFFFFF', f); }
-  _darken(hex, f) { return this._mix(hex, '#000000', f); }
-  _mix(a, b, f) {
-    const pa = this._hex(a), pb = this._hex(b);
-    const c = pa.map((v, i) => Math.round(v + (pb[i] - v) * f));
-    return `rgb(${c[0]},${c[1]},${c[2]})`;
-  }
-  _hex(h) {
-    const s = String(h || '#888888').replace('#', '');
-    const v = s.length === 3 ? s.split('').map(c => c + c).join('') : s;
-    return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)];
   }
 
   /* 룰렛 돌리기 */
   spin(forceIdx = null) {
     if (this.theme !== 'roulette') return false;
-    if (this.phase === 'spin' || this.phase === 'done') return false;
+    if (this.phase === 'spin' || this.phase === 'done' || this.phase === 'run') return false;
     const m = this.remaining.length;
     if (m <= 1) return false;
     const slice = (Math.PI * 2) / m;
     const w = (forceIdx != null && forceIdx >= 0 && forceIdx < m) ? Math.floor(forceIdx) : Math.floor(Math.random() * m);
-    // 포인터(12시)가 칸 한가운데를 가리키도록: rot ≡ -(w+0.5)*slice (+ 살짝 흔들림)
-    const jitter = (Math.random() - 0.5) * slice * 0.5;
+    const jitter = (Math.random() - 0.5) * slice * 0.42;
     const base = -(w + 0.5) * slice + jitter;
     const twoPi = Math.PI * 2;
     const turns = 5 + Math.floor(Math.random() * 2);
     const target = base + Math.ceil((this.rot + turns * twoPi - base) / twoPi) * twoPi;
     const from = this.rot, delta = target - this.rot, dur = this.spinMs;
-    this.phase = 'spin';
+    this._setPhase('spin');
     $('#rcSpin').disabled = true;
     $('#rcSpin').textContent = '…';
     this._paintRouletteHud();
@@ -565,71 +705,62 @@ export class RaceScreen {
     const gi = this.remaining[w];
     this.remaining.splice(w, 1);
     this.ranking.push(gi);
-    const r = this.racers[gi];
     if (this.soundOn) rouletteWinSound();
-    this.phase = 'idle';
+    this._setPhase('idle');
     this._drawWheel();
     this._paintRouletteHud();
     $('#rcSpin').disabled = false;
     $('#rcSpin').textContent = '돌리기!';
     if (this.remaining.length === 1) {
-      // 마지막 남은 모둠은 자동으로 마지막 순위
-      this.phase = 'run';
+      // 마지막 남은 모둠은 자동으로 마지막 순번 — 결과 모달 없이 보드에 바로 이름까지 표시
+      this._setPhase('run');
       $('#rcSpin').disabled = true;
       setTimeout(() => {
         if (this.phase !== 'run' || this.theme !== 'roulette') return;
         const lastGi = this.remaining.pop();
         this.ranking.push(lastGi);
+        this._setPhase('done');
+        this._drawWheel();
         this._paintRouletteHud();
-        this.phase = 'done';
-        this._stopSpin();
-        setTimeout(() => { if (this.phase === 'done' && this.theme === 'roulette') this.showResult(this.ranking.slice()); }, 650);
+        if (this.soundOn) raceFanfare();
       }, 900);
     } else if (this.remaining.length === 0) {
-      this.phase = 'done';
-      this.showResult(this.ranking.slice());
+      this._setPhase('done');
+      this._paintRouletteHud();
     }
     return gi;
   }
 
-  /* ───────── 🎉 결승! 최종 순서 ───────── */
+  /* ───────── 🏆 콤팩트 결과 모달 (동물 달리기 · 자동차 레이싱) ───────── */
   showResult(orderIdx) {
-    const cards = $('#rcCards');
-    const n = orderIdx.length;
-    const cols = n <= 2 ? n : n <= 4 ? n : n <= 6 ? 3 : 4;
-    const rows = Math.ceil(n / cols);
-    cards.dataset.cols = String(cols);
-    cards.dataset.rows = String(rows);
-    cards.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
-    cards.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
-    const maxNames = Math.max(...orderIdx.map(i => this.groups[i].names.length), 1);
-    const baseFs = rows === 1 ? (maxNames <= 4 ? 64 : maxNames <= 6 ? 56 : maxNames <= 8 ? 50 : 44)
-      : cols >= 4 ? (maxNames <= 3 ? 44 : 38) : (maxNames <= 4 ? 48 : 42);
-    cards.innerHTML = orderIdx.map((gi, k) => {
+    const rows = orderIdx.map((gi, k) => {
       const g = this.groups[gi];
       const r = this.racers[gi];
-      const mascot = (r && r.m) ? r.m : this._mascotOf(gi);
-      const medal = MEDALS[k] || `${k + 1}등`;
-      const names = g.names.length ? g.names.map(nm => `<span>${esc(nm)}</span>`).join('') : '<span class="none">(이름 없음)</span>';
-      return `<div class="rc-card" data-rank="${k + 1}" data-group="${gi + 1}" style="--gc:${g.color}">`
-        + `<div class="rc-chead"><span class="rc-medal${k < 3 ? ' medal' : ''}">${medal}</span><span class="rc-gpill" style="background:${g.color}">${esc(g.label)}</span><span class="rc-gm">${esc(mascot.name)}</span><img class="rc-cspr" src="${this._spriteUrl(mascot.file)}" alt=""></div>`
-        + `<div class="rc-names" style="font-size:${baseFs}px">${names}</div>`
-        + `</div>`;
+      const mascot = (r && r.m) ? r.m : MASCOTS.animals[gi % 8];
+      const names = g.names.length ? g.names.join(' · ') : '(이름 없음)';
+      const L = Array.from(names).length || 1;
+      const fs = Math.max(13, Math.min(21, Math.floor(430 / Math.max(1, L / 1.7))));
+      return `<div class="rc-mrow r${k + 1}" data-rank="${k + 1}" data-group="${gi + 1}" style="--gc:${g.color}">`
+        + `<span class="rc-rbadge">${k + 1}위</span>`
+        + `<img class="rc-rspr" src="${this._spriteUrl(mascot.file)}" alt="">`
+        + `<span class="rc-rgrp">${esc(g.label)} ${esc(mascot.name)}</span>`
+        + `<span class="rc-rnames" style="font-size:${fs}px">${esc(names)}</span></div>`;
     }).join('');
-    // 이름이 카드 밖으로 넘치면 들어오게 글씨를 줄인다
-    const fit = () => {
-      cards.querySelectorAll('.rc-names').forEach(el => {
-        let fs = parseFloat(el.style.fontSize) || baseFs;
-        let guard = 0;
-        while (el.scrollHeight > el.clientHeight + 1 && fs > 16 && guard++ < 40) { fs -= 1; el.style.fontSize = fs + 'px'; }
-      });
-    };
-    fit();
+    $('#rcRows').innerHTML = rows;
+    const first = orderIdx[0];
+    const g1 = this.groups[first];
+    const m1 = (this.racers[first] && this.racers[first].m) || MASCOTS.animals[first % 8];
+    $('#rcMFirst').textContent = `1위 ${g1.label} ${m1.name}!`;
+    const spr = $('#rcMFirstSpr');
+    if (spr) { spr.src = this._spriteUrl(m1.file); spr.alt = `${g1.label} ${m1.name}`; }
     $('#rcResult').hidden = false;
     $('#scr-race').classList.add('showing-result');
-    const retry = $('#rcRetry');
-    if (retry) retry.innerHTML = `<span class="rc-em">🔄</span>${this.theme === 'roulette' ? '다시 돌리기' : '다시 달리기'}`;
-    this.phase = 'done';
+    this._setPhase('done');
+  }
+
+  hideResult() {
+    $('#rcResult').hidden = true;
+    $('#scr-race').classList.remove('showing-result');
   }
 
   /* ───────── 🔙 모둠 뽑기로 ───────── */
@@ -638,153 +769,123 @@ export class RaceScreen {
     this.onBackToPick();
   }
 
-  /* ───────── 트랙 캔버스 (클레이 · 서킷) ───────── */
+  /* ───────── 무대 표시(캔버스) — 스타팅대 · 출발선(그리드) · 번호 원 ───────── */
+  _clearMarks() {
+    const cv = $('#rcTrackCv');
+    if (!cv) return;
+    cv.width = STAGE_W * 2; cv.height = STAGE_H * 2;
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+    this._marks = null;
+  }
+
   _drawTrack() {
     const cv = $('#rcTrackCv');
     if (!cv) return;
-    const theme = this.theme === 'cars' ? 'cars' : 'animals';
-    const top = TRACK_TOP[theme] || TRACK_TOP.animals;
-    const W = 1600, H = 900 - top;
-    cv.style.top = top + 'px'; cv.style.height = H + 'px';
+    cv.style.display = 'block';
     const S = 2;
-    if (cv.width !== W * S || cv.height !== H * S) { cv.width = W * S; cv.height = H * S; }
+    if (cv.width !== STAGE_W * S || cv.height !== STAGE_H * S) { cv.width = STAGE_W * S; cv.height = STAGE_H * S; }
     const ctx = cv.getContext('2d');
     ctx.setTransform(S, 0, 0, S, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    // 시드 고정 난수 (다시 그려도 같은 결)
-    let seed = 20270101;
-    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+    const theme = this.theme === 'cars' ? 'cars' : 'animals';
+    const lanes = LANES[theme];
+    const n = this.n;
 
-    const n = Math.max(1, this.n);
-    const band = this._band(theme);
-    const laneY = i => (n > 1 ? band.top + (band.bottom - band.top) * (i / (n - 1)) : (band.top + band.bottom) / 2) - top;
+    const roundRect = (x, y, w, h, r) => {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y); ctx.lineTo(x + w - rr, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+      ctx.lineTo(x + w, y + h - rr); ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      ctx.lineTo(x + rr, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+      ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y); ctx.closePath();
+    };
+    const checker = (x0, y0, w, h, size) => {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(x0, y0, w, h);
+      ctx.fillStyle = '#2A3340';
+      const k0 = Math.floor(x0 / size), k1 = Math.ceil((x0 + w) / size);
+      const r0 = Math.floor(y0 / size), r1 = Math.ceil((y0 + h) / size);
+      for (let ry = r0; ry < r1; ry++) for (let kx = k0; kx < k1; kx++) if ((kx + ry) % 2 === 0) ctx.fillRect(kx * size, ry * size, size, size);
+      ctx.restore();
+    };
 
-    // ── 바탕: 트랙 + 위쪽 잔디 띠 ──
-    const grassH = theme === 'cars' ? 22 : 30;
-    const gGrad = ctx.createLinearGradient(0, 0, 0, grassH + 8);
-    gGrad.addColorStop(0, theme === 'cars' ? '#7FCB58' : '#8FD35E');
-    gGrad.addColorStop(1, theme === 'cars' ? '#63B043' : '#6CBC49');
-    ctx.fillStyle = gGrad; ctx.fillRect(0, 0, W, grassH);
-    // 잔디 풀결
-    for (let k = 0; k < 260; k++) {
-      const x = rnd() * W, y = 3 + rnd() * (grassH - 6);
-      ctx.fillStyle = `rgba(255,255,255,${(0.10 + rnd() * 0.16).toFixed(2)})`;
-      ctx.fillRect(x, y, 2 + rnd() * 3, 2);
-    }
-    ctx.fillStyle = 'rgba(40,90,30,.28)'; ctx.fillRect(0, grassH - 2, W, 3);
+    const marks = { type: theme === 'cars' ? 'grid' : 'blocks', startLine: null, lanes: [], numbers: [] };
 
-    if (theme === 'animals') {
-      // 클레이 트랙 (붉은 흙)
-      const tGrad = ctx.createLinearGradient(0, grassH, 0, H);
-      tGrad.addColorStop(0, '#D97C5F'); tGrad.addColorStop(0.35, '#CE6C4F'); tGrad.addColorStop(1, '#B9543A');
-      ctx.fillStyle = tGrad; ctx.fillRect(0, grassH, W, H - grassH);
-      // 흙 결
-      for (let k = 0; k < 1400; k++) {
-        const x = rnd() * W, y = grassH + rnd() * (H - grassH);
-        const w = 14 + rnd() * 60, h = 2 + rnd() * 3;
-        ctx.fillStyle = rnd() > 0.5 ? `rgba(255,220,200,${(0.03 + rnd() * 0.05).toFixed(3)})` : `rgba(90,30,20,${(0.03 + rnd() * 0.05).toFixed(3)})`;
-        ctx.fillRect(x, y, w, h);
-      }
-      // 레인마다 아주 옅은 명암 (순서 읽기 쉽게)
-      for (let i = 0; i < n; i++) {
-        const y0 = i === 0 ? grassH : (laneY(i - 1) + laneY(i)) / 2;
-        const y1 = i === n - 1 ? H : (laneY(i) + laneY(i + 1)) / 2;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,.05)' : 'rgba(60,20,10,.05)';
-        ctx.fillRect(0, y0, W, y1 - y0);
-      }
-      // 흰 레인 선
-      ctx.fillStyle = 'rgba(255,255,255,.86)';
-      for (let i = 0; i < n; i++) {
-        if (i === n - 1) { ctx.fillRect(0, H - 6, W, 5); continue; }
-        const y = (laneY(i) + laneY(i + 1)) / 2;
-        ctx.fillRect(0, y - 2, W, 4);
-      }
-      ctx.fillRect(0, grassH + 2, W, 4);      // 트랙 안쪽 경계선
-    } else {
-      // 아스팔트 서킷
-      const tGrad = ctx.createLinearGradient(0, grassH, 0, H);
-      tGrad.addColorStop(0, '#6C727E'); tGrad.addColorStop(0.4, '#5A606C'); tGrad.addColorStop(1, '#474D59');
-      ctx.fillStyle = tGrad; ctx.fillRect(0, grassH, W, H - grassH);
-      for (let k = 0; k < 1100; k++) {
-        const x = rnd() * W, y = grassH + rnd() * (H - grassH);
-        ctx.fillStyle = rnd() > 0.5 ? `rgba(255,255,255,${(0.015 + rnd() * 0.03).toFixed(3)})` : `rgba(0,0,0,${(0.02 + rnd() * 0.04).toFixed(3)})`;
-        ctx.fillRect(x, y, 8 + rnd() * 40, 2 + rnd() * 2);
-      }
-      // 빨강-흰 커브 (맨 위)
-      const cw = 30;
-      for (let x = 0, k = 0; x < W; x += cw, k++) {
-        ctx.fillStyle = k % 2 ? '#F4F4F4' : '#E5483F';
-        ctx.fillRect(x, grassH - 2, cw, 14);
-      }
-      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(0, grassH + 12, W, 3);
-      // 레인마다 아주 옅은 명암
-      for (let i = 0; i < n; i++) {
-        const y0 = i === 0 ? grassH + 15 : (laneY(i - 1) + laneY(i)) / 2;
-        const y1 = i === n - 1 ? H : (laneY(i) + laneY(i + 1)) / 2;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,.045)' : 'rgba(0,0,0,.05)';
-        ctx.fillRect(0, y0, W, y1 - y0);
-      }
-      // 점선 차선
-      ctx.strokeStyle = 'rgba(255,255,255,.62)'; ctx.lineWidth = 5; ctx.setLineDash([34, 26]);
-      for (let i = 0; i < n - 1; i++) {
-        const y = (laneY(i) + laneY(i + 1)) / 2;
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-      }
-      ctx.setLineDash([]);
-      ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(0, grassH + 22); ctx.lineTo(W, grassH + 22); ctx.stroke();
-    }
-
-    // ── 출발선 번호 (트랙 왼쪽 가장자리에 레인 순서대로) ──
-    const spacing = n > 1 ? (band.bottom - band.top) / (n - 1) : 44;
-    const nr = clamp(spacing * 0.46, 12, 20);
+    // 레인 번호 원 (왼쪽 가장자리)
     for (let i = 0; i < n; i++) {
-      const y = laneY(i);
-      const bx = 40, cy = y - Math.max(16, nr + 6);
-      ctx.beginPath(); ctx.arc(bx, cy, nr, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.fill();
-      ctx.lineWidth = Math.max(3, nr * 0.22); ctx.strokeStyle = this.groups[i].color; ctx.stroke();
-      ctx.fillStyle = '#2A3A52'; ctx.font = `400 ${Math.round(nr * 1.3)}px Mapo, sans-serif`;
+      const r = this.racers[i];
+      const bx = 54, cy = r.y - DROP_Y;
+      ctx.beginPath(); ctx.arc(bx, cy, 16.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = r.g.color; ctx.stroke();
+      ctx.fillStyle = '#22384F'; ctx.font = '400 21px Mapo, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(i + 1), bx, cy + 1);
+      marks.numbers.push({ i, x: bx, y: cy });
     }
 
-    // ── 결승 아치 기둥 (배경 아치와 이어짐) ──
-    const sq = 47;
-    const checker = (x0, x1, y0, y1, size) => {
-      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      const k0 = Math.floor(x0 / size), k1 = Math.ceil(x1 / size);
-      const r0 = Math.floor(y0 / size), r1 = Math.ceil(y1 / size);
-      ctx.fillStyle = '#242A33';
-      for (let ry = r0; ry < r1; ry++) {
-        for (let kx = k0; kx < k1; kx++) {
-          if ((kx + ry) % 2 === 0) ctx.fillRect(kx * size, ry * size, size, size);
-        }
+    if (theme === 'animals') {
+      // 🐾 동물 달리기 — 왼쪽 트랙에 스타팅대 (흰 받침 + 모둠 색 발판 두 개)
+      for (let i = 0; i < n; i++) {
+        const r = this.racers[i];
+        const bx = r.x0 - 76, by = r.y - DROP_Y + 20;      // 출발하는 친구 바로 뒤(왼쪽)에 놓인 스타팅대
+        // 받침 그림자
+        ctx.beginPath(); ctx.ellipse(bx, by + 12, 40, 7, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(60,30,10,.22)'; ctx.fill();
+        // 흰 받침대
+        roundRect(bx - 42, by + 2, 84, 12, 6);
+        ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(70,45,20,.4)'; ctx.stroke();
+        // 모둠 색 띠
+        roundRect(bx - 34, by + 5.5, 68, 4, 2);
+        ctx.fillStyle = r.g.color; ctx.fill();
+        // 발판 두 개 (비스듬히 세운 스타팅 블록)
+        const blk = (x, y, w, h, tilt) => {
+          ctx.save(); ctx.translate(x, y); ctx.rotate(tilt);
+          roundRect(-w / 2, -h, w, h, 4);
+          ctx.fillStyle = r.g.color; ctx.fill();
+          ctx.lineWidth = 2.6; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+          ctx.restore();
+        };
+        blk(bx - 22, by + 2, 20, 20, -0.34);
+        blk(bx + 9, by + 2, 20, 16, -0.34);
+        marks.lanes.push({ i, x: bx, y: by + 2, color: r.g.color });
       }
-    };
-    (PILLARS[theme] || PILLARS.animals).forEach(([x0, x1]) => {
+    } else {
+      // 🏎️ 자동차 레이싱 — 왼쪽 아스팔트에 출발선(체커) + 차마다 출발 그리드 칸
+      const sx = 112, sw = 28;
+      const top = lanes[laneIndexFor(0, n)] - DROP_Y - 46;
+      const bot = lanes[laneIndexFor(n - 1, n)] - DROP_Y + 54;
       ctx.save();
-      ctx.beginPath(); ctx.rect(x0, -4, x1 - x0, H + 4); ctx.clip();
-      checker(x0, x1, -sq, H + sq, sq);
-      // 기둥 입체감
-      const sh = ctx.createLinearGradient(x0, 0, x1, 0);
-      sh.addColorStop(0, 'rgba(0,0,0,.22)'); sh.addColorStop(0.22, 'rgba(255,255,255,.16)');
-      sh.addColorStop(0.7, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,.30)');
-      ctx.fillStyle = sh; ctx.fillRect(x0, -4, x1 - x0, H + 4);
+      ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+      checker(sx, top, sw, bot - top, 10);
       ctx.restore();
-      ctx.strokeStyle = 'rgba(20,26,34,.55)'; ctx.lineWidth = 3;
-      ctx.strokeRect(x0, -4, x1 - x0, H + 4);
-    });
-
-    // ── 결승선 ──
-    const [fx0, fx1] = FINISH_STRIP;
-    const fs = 24;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(fx0, grassH, fx1 - fx0, H - grassH); ctx.clip();
-    checker(fx0, fx1, grassH - fs, H + fs, fs);
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3;
-    ctx.strokeRect(fx0, grassH, fx1 - fx0, H - grassH);
+      ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.strokeRect(sx, top, sw, bot - top);
+      marks.startLine = { x: sx, w: sw, top, bottom: bot };
+      for (let i = 0; i < n; i++) {
+        const r = this.racers[i];
+        const cx = r.x0, cy = r.y - DROP_Y;
+        const hw = 62, hh = 40;
+        // 출발 그리드 칸 — 앞쪽(오른쪽)이 열린 ㄷ 자 모양
+        ctx.save();
+        ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(255,255,255,.88)';
+        ctx.beginPath();
+        ctx.moveTo(cx + hw, cy - hh); ctx.lineTo(cx - hw, cy - hh); ctx.lineTo(cx - hw, cy + hh); ctx.lineTo(cx + hw, cy + hh);
+        ctx.stroke();
+        // 앞쪽 짧은 선
+        ctx.beginPath(); ctx.moveTo(cx + hw, cy - hh); ctx.lineTo(cx + hw - 16, cy - hh);
+        ctx.moveTo(cx + hw, cy + hh); ctx.lineTo(cx + hw - 16, cy + hh);
+        ctx.lineWidth = 4; ctx.stroke();
+        // 모둠 색 점
+        ctx.beginPath(); ctx.arc(cx - hw + 4, cy, 7, 0, Math.PI * 2);
+        ctx.fillStyle = r.g.color; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+        ctx.restore();
+        marks.lanes.push({ i, x: cx, y: cy, gridW: hw * 2, gridH: hh * 2 });
+      }
+    }
+    this._marks = marks;
   }
 
   /* ───────── 이벤트 연결 ───────── */
@@ -802,13 +903,15 @@ export class RaceScreen {
     $('#rcGo').addEventListener('click', () => this.start());
     $('#rcAgain').addEventListener('click', () => this.reset(true));
     $('#rcSpin').addEventListener('click', () => this.spin());
+    const hide = () => this.hideResult();
+    $('#rcClose').addEventListener('click', hide);
+    $('#rcRetryX').addEventListener('click', hide);
     $('#rcRetry').addEventListener('click', () => {
-      $('#rcResult').hidden = true;
-      $('#scr-race').classList.remove('showing-result');
-      if (this.theme === 'roulette') this.reset(true);
-      else this.reset(false);
+      this.hideResult();
+      if (this.theme === 'roulette') { this.reset(true); return; }
+      this.reset(false);
+      this.start();
     });
-    $('#rcToPick').addEventListener('click', () => this.backToPick());
   }
 
   setTheme(t) {
@@ -822,15 +925,27 @@ export class RaceScreen {
 
   /* ───────── 테스트·디버그용 ───────── */
   state() {
+    const race = this._race;
     return {
       theme: this.theme, phase: this.phase, n: this.n,
       groups: (this.groups || []).map(g => ({ label: g.label, color: g.color, names: g.names.slice() })),
-      racers: this.racers.map(r => ({ i: r.i, name: r.name, p: +r.p.toFixed(4), finished: r.finished, rank: r.rank, y: r.y, scale: r.scale })),
+      racers: this.racers.map(r => ({ i: r.i, name: r.name, p: +r.p.toFixed(4), finished: r.finished, rank: r.rank, y: r.y, x0: r.x0, scale: r.scale, laneIdx: r.li })),
       order: this._rankingNow().map(r => r.i),
       finishOrder: this.finishOrder.slice(),
       ranking: this.ranking.slice(), remaining: this.remaining.slice(),
       leadIdx: this._leadIdx, rot: this.rot, sound: this.soundOn,
-      result: $('#rcResult') && !$('#rcResult').hidden ? Array.from($('#rcCards').querySelectorAll('.rc-card')).map(c => ({ rank: Number(c.dataset.rank), group: Number(c.dataset.group) })) : null,
+      scenario: race ? race.scenario : null,
+      scenarioName: race ? SCENARIO_NAME[race.scenario] : null,
+      winner: race ? race.winner : null,
+      leadChanges: race ? race.leadChanges : null,
+      finalRank: race ? race.finalRank.slice() : null,
+      marks: this._marks,
+      modal: $('#rcResult') && !$('#rcResult').hidden ? {
+        first: $('#rcMFirst').textContent,
+        rows: Array.from($('#rcRows').querySelectorAll('.rc-mrow')).map(c => ({ rank: Number(c.dataset.rank), group: Number(c.dataset.group), text: c.textContent.trim() })),
+      } : null,
+      board: $('#rcBoardList') ? Array.from($('#rcBoardList').querySelectorAll('.rc-brow')).map(c => ({ cls: c.className, text: c.textContent.replace(/\s+/g, ' ').trim() })) : [],
+      wheelFont: this.theme === 'roulette' ? this._wheelFontSize(Math.max(1, this.remaining.length)) : null,
     };
   }
   setFast(raceMs, spinMs) {
@@ -840,7 +955,14 @@ export class RaceScreen {
   /* 테스트: 지금 진행률 순서대로 결승 처리 */
   finishNow() {
     if (this.phase !== 'run') return null;
-    const order = this._rankingNow().map(r => r.i);
+    const race = this._race;
+    let order;
+    if (race && race.finalRank) {
+      order = Array.from({ length: this.racers.length }, (_, i) => i).sort((a, b) => race.finalRank[a] - race.finalRank[b]);
+    } else {
+      order = this._rankingNow().map(r => r.i);
+    }
+    this._setPhase('run');
     this.finishOrder = order.slice();
     this.racers.forEach(r => { r.p = 1; r.finished = true; r.rank = order.indexOf(r.i) + 1; r.el.classList.remove('run', 'boost'); this._placeRacer(r); });
     this._finishRace();
@@ -848,7 +970,7 @@ export class RaceScreen {
   }
   /* 테스트: 룰렛을 한 번에 결과까지 */
   spinNow(forceIdx = 0) {
-    if (this.theme !== 'roulette' || this.phase === 'spin' || this.phase === 'done') return null;
+    if (this.theme !== 'roulette' || this.phase === 'spin' || this.phase === 'done' || this.phase === 'run') return null;
     const m = this.remaining.length;
     if (m <= 1) return null;
     const w = clamp(Math.floor(forceIdx), 0, m - 1);
@@ -856,9 +978,26 @@ export class RaceScreen {
     const base = -(w + 0.5) * slice;
     const twoPi = Math.PI * 2;
     this.rot = base + Math.ceil((this.rot + twoPi - base) / twoPi) * twoPi;
-    this.phase = 'spin';
+    this._setPhase('spin');
     this._drawWheel();
-    const gi = this._spinEnd(w);
-    return gi;
+    return this._spinEnd(w);
   }
 }
+
+/* 시나리오 확률 분포 샘플 (검증용) */
+export function sampleScenarios(n, count = 1000, rng = Math.random) {
+  const out = { n, count, scenarios: { comeback: 0, thriller: 0, wire: 0 }, winners: new Array(n).fill(0), leadChanges: [], violations: 0, names: SCENARIO_NAME };
+  for (let k = 0; k < count; k++) {
+    const r = generateRace(n, rng);
+    out.scenarios[r.scenario] += 1;
+    out.winners[r.winner] += 1;
+    out.leadChanges.push(r.leadChanges);
+    let ok = true;
+    if (r.scenario === 'comeback') ok = r.leaders[65] !== r.winner && r.leaders[80] !== r.winner && r.leaders[100] === r.winner;
+    else if (r.scenario === 'thriller') ok = r.leadChanges >= 4 && r.leadChanges <= 6 && r.leaders[100] === r.winner;
+    else { for (let m = 6; m <= 100; m++) if (r.leaders[m] !== r.winner) { ok = false; break; } if (r.leadChanges !== 0) ok = false; }
+    if (!ok) out.violations += 1;
+  }
+  return out;
+}
+export function scenarioEngine() { return { generateRace, sampleScenarios, progressAt, SCENARIO_NAME, SCENARIO_PROB }; }
