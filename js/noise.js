@@ -48,31 +48,14 @@ function viewsHTML() {
   </div>
 
   <div class="nm-view" data-view="cat">
-    <svg class="nm-cat-svg st-sleep" id="nmCatSvg" viewBox="0 0 440 400">
-      <ellipse cx="220" cy="342" rx="188" ry="36" fill="#E9E2FF"/>
-      <g class="cat">
-        <path class="tail" d="M330 306 C 392 300, 404 248, 366 232" fill="none" stroke="#F0B36C" stroke-width="26" stroke-linecap="round"/>
-        <ellipse cx="226" cy="272" rx="150" ry="80" fill="#FFD9A8"/>
-        <ellipse cx="244" cy="292" rx="106" ry="48" fill="#FFF0D8"/>
-        <ellipse cx="96" cy="296" rx="30" ry="18" fill="#FFF0D8"/><ellipse cx="118" cy="304" rx="30" ry="16" fill="#FFF0D8"/>
-        <g class="ear ear-l"><path d="M98 172 L78 106 L142 146 Z" fill="#FFD9A8"/><path d="M100 160 L90 124 L124 148 Z" fill="#FFB3C1"/></g>
-        <g class="ear ear-r"><path d="M202 172 L222 106 L158 146 Z" fill="#FFD9A8" transform="translate(158 0)"/><path d="M200 160 L210 124 L176 148 Z" fill="#FFB3C1"/></g>
-        <circle cx="150" cy="216" r="64" fill="#FFD9A8"/>
-        <path d="M118 248 Q150 268 182 248" fill="none" stroke="#F5E2C8" stroke-width="20" stroke-linecap="round" opacity=".7"/>
-        <path class="eye-closed" d="M112 206 q14 12 28 0 M160 206 q14 12 28 0" fill="none" stroke="#7A4A2A" stroke-width="6" stroke-linecap="round"/>
-        <g class="eye-half"><path d="M112 204 q14 5 28 0 M160 204 q14 5 28 0" fill="none" stroke="#7A4A2A" stroke-width="7" stroke-linecap="round"/><circle cx="126" cy="211" r="6" fill="#3B2230"/><circle cx="174" cy="211" r="6" fill="#3B2230"/></g>
-        <g class="eye-open"><ellipse cx="126" cy="206" rx="13" ry="15" fill="#fff"/><circle cx="126" cy="208" r="9" fill="#3B2230"/><circle cx="123" cy="204" r="3.2" fill="#fff"/><ellipse cx="174" cy="206" rx="13" ry="15" fill="#fff"/><circle cx="174" cy="208" r="9" fill="#3B2230"/><circle cx="171" cy="204" r="3.2" fill="#fff"/></g>
-        <path d="M143 226 L157 226 L150 235 Z" fill="#E8849A"/>
-        <path d="M150 235 q-8 9 -16 4 M150 235 q8 9 16 4" fill="none" stroke="#7A4A2A" stroke-width="4.5" stroke-linecap="round"/>
-        <path d="M96 222 L66 214 M96 234 L64 236 M204 222 L234 214 M204 234 L236 236" stroke="#E7B98A" stroke-width="4" stroke-linecap="round"/>
-      </g>
-      <g class="zzz"><text x="250" y="150" font-size="48">Z</text><text x="292" y="118" font-size="38">z</text><text x="326" y="90" font-size="30">z</text></g>
-      <g class="bubble">
-        <rect x="292" y="70" width="128" height="66" rx="24" fill="#fff" stroke="#FFC9D7" stroke-width="4"/>
-        <path d="M318 134 l12 26 l14 -26 Z" fill="#fff" stroke="#FFC9D7" stroke-width="4" stroke-linejoin="round"/>
-        <text x="356" y="116" text-anchor="middle" font-size="40" fill="#E0552B">야옹!</text>
-      </g>
-    </svg>
+    <div class="nm-cat-wrap st-sleep" id="nmCatWrap">
+      <img class="nm-cat-img c-sleep" src="assets/cat-sleep.png" alt="쿨쿨 자는 고양이" draggable="false">
+      <img class="nm-cat-img c-warn" src="assets/cat-warn.png" alt="귀를 쫑긋 세운 고양이" draggable="false">
+      <img class="nm-cat-img c-awake" src="assets/cat-awake.png" alt="화들짝 깬 고양이" draggable="false">
+      <div class="nm-cat-fx fx-zzz" aria-hidden="true"><span>Z</span><span>z</span><span>z</span></div>
+      <div class="nm-cat-fx fx-q" aria-hidden="true">?</div>
+      <div class="nm-cat-fx fx-ex" aria-hidden="true">!!!</div>
+    </div>
   </div>
 
   <div class="nm-view" data-view="popcorn">
@@ -458,12 +441,18 @@ export class NoiseMeter {
 
   /* ───────── 😴 잠든 고양이 ───────── */
   _paintCat(lv, zone, idle) {
-    const svg = $('#nmCatSvg');
+    const wrap = $('#nmCatWrap');
+    if (!wrap) return;
     const st = zone === 'r' ? 'st-awake' : (zone === 'y' ? 'st-warn' : 'st-sleep');
-    if (svg._st !== st) {
-      svg.classList.remove('st-sleep', 'st-warn', 'st-awake');
-      svg.classList.add(st);
-      svg._st = st;
+    if (wrap._st !== st) {
+      wrap.classList.remove('st-sleep', 'st-warn', 'st-awake');
+      wrap.classList.add(st);
+      wrap._st = st;
+      // 화들짝 깸: 이미지를 다시 트리거해 점프 애니메이션이 매번 보이게
+      if (st === 'st-awake') {
+        const img = wrap.querySelector('.c-awake');
+        if (img) { img.style.animation = 'none'; void img.offsetWidth; img.style.animation = ''; }
+      }
     }
     if (idle) this._setMsg('‘측정 시작’을 누르면 소리 크기를 재요');
     else this._setMsg(MSG.cat[zone]);

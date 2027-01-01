@@ -1,7 +1,7 @@
 /* defaults.js — 기본 설정값과 가상 예시 자료 (실제 학생·학교 정보 아님) */
 import { deepClone } from './util.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 export const STORAGE_KEY = 'class-tv:v1';
 
 /* 등원 대시보드·학급일지와 같은 날씨·미세먼지 중계 Worker (같은 사용자의 공개 Worker).
@@ -16,6 +16,18 @@ export const ZONE_SLOTS = [
   { id: 'neul', name: '늘봄교실', emoji: '🌱', cls: 'c3' },
   { id: 'after', name: '방과후교실', emoji: '🎨', cls: 'c4' },
 ];
+
+export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+export const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+export const SEASON_LABEL = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' };
+
+/** 월(0~11) → 계절: 3~5 봄 · 6~8 여름 · 9~11 가을 · 12~2 겨울 */
+export function seasonOfMonth(m) {
+  if (m >= 2 && m <= 4) return 'spring';
+  if (m >= 5 && m <= 7) return 'summer';
+  if (m >= 8 && m <= 10) return 'autumn';
+  return 'winter';
+}
 
 export const PHASES = ['morning', 'class', 'break', 'lunch', 'cleaning', 'dismissal'];
 export const PHASE_NAME = {
@@ -57,7 +69,24 @@ export const SAMPLE_ZONES = [
 
 const P_ = (start, end) => ({ start, end });
 
+/** 하교 구역 4곳을 정리한다 (배열일 때) */
+export function normalizeZones(list) {
+  const arr = Array.isArray(list) ? list.slice(0, 4) : [];
+  const out = arr.map((z, i) => ({
+    id: (z && z.id) || ZONE_SLOTS[i].id,
+    name: String((z && z.name) || ZONE_SLOTS[i].name).slice(0, 12),
+    emoji: String((z && z.emoji) || ZONE_SLOTS[i].emoji).slice(0, 4),
+    members: Array.isArray(z && z.members)
+      ? z.members.map(m => (typeof m === 'string' ? { name: m, tags: [] } : { name: String((m && m.name) || ''), tags: Array.isArray(m && m.tags) ? m.tags.slice(0, 4) : [] })).filter(m => m.name)
+      : [],
+  }));
+  while (out.length < 4) out.push({ ...ZONE_SLOTS[out.length], members: [] });
+  return out;
+}
+
 export function defaultSettings() {
+  const weekZones = {};
+  DAYS.forEach(d => { weekZones[d] = deepClone(SAMPLE_ZONES); });
   return {
     autoSwitch: true,
     chime: true,
@@ -99,13 +128,24 @@ export function defaultSettings() {
         { name: '뒤쪽 바닥', names: ['오은우', '서지호'] },
       ],
       volume: 70,
+      showZones: true,
+      repeats: 2,
     },
     dismissal: {
       checks: ['책상 속 비우기', '의자 넣기', '알림장·물병 챙기기'],
+      showPlaces: true,
+    },
+    theme: {
+      mode: 'basic',       // basic | season
+      force: '',           // '' | spring | summer | autumn | winter (확인용 강제 계절)
+    },
+    clock: {
+      mode: 'analog',      // analog | digital
     },
     notice: '내일 체육복 챙기기!',
     students: SAMPLE_STUDENTS.slice(),
     zones: deepClone(SAMPLE_ZONES),
+    weekZones,
     meal: {
       officeCode: '',
       schoolCode: '',
@@ -151,8 +191,11 @@ export function normalizeSettings(raw) {
     const p = Array.isArray(d.schedule.periods) ? d.schedule.periods : [];
     d.schedule.periods = Array.from({ length: 6 }, (_, i) => ({ start: (p[i] && p[i].start) || '', end: (p[i] && p[i].end) || '' }));
   }
-  for (const k of ['mon', 'tue', 'wed', 'thu', 'fri']) {
-    if (!Array.isArray(d.schedule.timetable[k])) d.schedule.timetable[k] = ['', '', '', '', '', ''];
+  for (const k of DAYS) {
+    if (!d.schedule.timetable || !Array.isArray(d.schedule.timetable[k])) {
+      if (!d.schedule.timetable) d.schedule.timetable = {};
+      d.schedule.timetable[k] = ['', '', '', '', '', ''];
+    }
     while (d.schedule.timetable[k].length < 6) d.schedule.timetable[k].push('');
     d.schedule.timetable[k] = d.schedule.timetable[k].slice(0, 6);
   }
@@ -164,24 +207,47 @@ export function normalizeSettings(raw) {
   if (!Array.isArray(d.signal.msgs) || d.signal.msgs.length !== 3) d.signal.msgs = ['친구와 [자유롭게] 이야기해요', '옆 친구랑 [작은 목소리로] 이야기해요', '모두 [조용히] 집중해요'];
   if (!['g', 'y', 'r'].includes(d.signal.level)) d.signal.level = 'y';
   if (!Array.isArray(d.students)) d.students = SAMPLE_STUDENTS.slice();
-  if (!Array.isArray(d.zones)) d.zones = deepClone(SAMPLE_ZONES);
-  d.zones = d.zones.slice(0, 4).map((z, i) => ({
-    id: z.id || ZONE_SLOTS[i].id,
-    name: z.name || ZONE_SLOTS[i].name,
-    emoji: z.emoji || ZONE_SLOTS[i].emoji,
-    members: Array.isArray(z.members) ? z.members.map(m => typeof m === 'string' ? { name: m, tags: [] } : { name: String(m.name || ''), tags: Array.isArray(m.tags) ? m.tags.slice(0, 4) : [] }).filter(m => m.name) : [],
-  }));
-  while (d.zones.length < 4) d.zones.push({ ...ZONE_SLOTS[d.zones.length], members: [] });
+
+  /* 하교 구역 — 예전 단일(zones) 데이터는 월~금 모두에 그대로 이관한다 */
+  const rawHasWeek = isObj(raw.weekZones);
+  const legacy = normalizeZones(Array.isArray(d.zones) ? d.zones : []);
+  const week = {};
+  DAYS.forEach(dk => {
+    const dayRaw = rawHasWeek ? raw.weekZones[dk] : null;
+    if (Array.isArray(dayRaw)) week[dk] = normalizeZones(dayRaw);
+    else week[dk] = deepClone(legacy);
+  });
+  d.weekZones = week;
+  d.zones = deepClone(week.mon);
+
   if (!Array.isArray(d.cleaning.steps)) d.cleaning.steps = [];
   d.cleaning.steps = d.cleaning.steps.slice(0, 4);
   if (!Array.isArray(d.cleaning.zones)) d.cleaning.zones = [];
-  d.cleaning.zones = d.cleaning.zones.slice(0, 4).map(z => ({ name: String(z.name || ''), names: Array.isArray(z.names) ? z.names.slice(0, 6) : [] }));
+  d.cleaning.zones = d.cleaning.zones.slice(0, 4).map(z => ({ name: String((z && z.name) || '').slice(0, 16), names: Array.isArray(z && z.names) ? z.names.slice(0, 6).map(String) : [] })).filter(z => z.name);
+  if (typeof d.cleaning.showZones !== 'boolean') d.cleaning.showZones = true;
+  d.cleaning.repeats = Math.round(clampNum(d.cleaning.repeats, 1, 10));
+  if (!Number.isFinite(d.cleaning.repeats)) d.cleaning.repeats = 2;
+
   if (!Array.isArray(d.dismissal.checks)) d.dismissal.checks = [];
   d.dismissal.checks = d.dismissal.checks.slice(0, 3);
+  if (typeof d.dismissal.showPlaces !== 'boolean') d.dismissal.showPlaces = true;
+
+  if (!isObj(d.theme)) d.theme = { mode: 'basic', force: '' };
+  if (!['basic', 'season'].includes(d.theme.mode)) d.theme.mode = 'basic';
+  if (!['', ...SEASONS].includes(d.theme.force)) d.theme.force = '';
+  if (!isObj(d.clock)) d.clock = { mode: 'analog' };
+  if (!['analog', 'digital'].includes(d.clock.mode)) d.clock.mode = 'analog';
+
   if (!Array.isArray(d.meal.manual)) d.meal.manual = [];
-  if (!['balloon', 'cat', 'db'].includes(d.noise.mode)) d.noise.mode = 'balloon';
+  if (!['balloon', 'cat', 'popcorn', 'studio', 'db'].includes(d.noise.mode)) d.noise.mode = 'balloon';
   d.noise.sens = Math.max(0.4, Math.min(2.2, Number(d.noise.sens) || 1));
-  d.cleaning.volume = Math.max(0, Math.min(100, Number(d.cleaning.volume)));
-  if (d.cleaning.volume == null || isNaN(d.cleaning.volume)) d.cleaning.volume = 70;
+  const vol = Number(d.cleaning.volume);
+  d.cleaning.volume = Number.isFinite(vol) ? Math.max(0, Math.min(100, vol)) : 70;
   return d;
+}
+
+function clampNum(v, a, b) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return a;
+  return Math.max(a, Math.min(b, n));
 }

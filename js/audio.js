@@ -65,23 +65,28 @@ const MELODY = [
 const BEAT = 0.27;
 
 export class BuiltinMelody {
-  constructor() {
+  constructor({ onEnd } = {}) {
     this.playing = false;
     this.volume = 0.7;
     this._timer = null;
     this._gain = null;
     this._i = 0;
+    this._repeats = Infinity;
+    this._cycles = 0;
+    this.onEnd = onEnd || (() => {});
   }
   setVolume(v) {
     this.volume = Math.max(0, Math.min(1, v));
     if (this._gain && ctx) this._gain.gain.setTargetAtTime(this.volume * 0.5, ctx.currentTime, 0.05);
   }
-  start() {
+  start(repeats = Infinity) {
     const c = audioCtx();
     if (!c) return false;
     if (c.state === 'suspended') c.resume().catch(() => {});
     if (this.playing) return true;
     this.playing = true;
+    this._repeats = (Number.isFinite(repeats) && repeats > 0) ? Math.floor(repeats) : Infinity;
+    this._cycles = 0;
     if (!this._gain) {
       this._gain = c.createGain();
       this._gain.gain.value = this.volume * 0.5;
@@ -125,6 +130,14 @@ export class BuiltinMelody {
       } catch (e) { /* 무시 */ }
     }
     this._i++;
+    if (this._i % MELODY.length === 0) {
+      this._cycles++;
+      if (this._cycles >= this._repeats) {
+        // 마지막 음이 끝난 뒤 종료
+        this._timer = setTimeout(() => { this.stop(); this.onEnd(); }, dur * 1000 + 60);
+        return;
+      }
+    }
     this._timer = setTimeout(() => this._schedule(), dur * 1000);
   }
   stop() {

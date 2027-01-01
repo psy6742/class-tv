@@ -1,11 +1,11 @@
 /* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다 */
-const VERSION = 'class-tv-v1.0.0';
+const VERSION = 'class-tv-v1.1';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=100',
-  './js/app.js?v=100',
+  './css/style.css?v=110',
+  './js/app.js?v=110',
   './js/util.js',
   './js/defaults.js',
   './js/store.js',
@@ -21,6 +21,14 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './icons/favicon-32.png',
+  './assets/cleaning-song.mp3',
+  './assets/cat-sleep.png',
+  './assets/cat-warn.png',
+  './assets/cat-awake.png',
+  './assets/bg-spring.webp',
+  './assets/bg-summer.webp',
+  './assets/bg-autumn.webp',
+  './assets/bg-winter.webp',
 ];
 
 self.addEventListener('install', e => {

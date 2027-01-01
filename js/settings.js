@@ -2,17 +2,19 @@
    모든 편집은 초안(draft)에 쓰고 [저장]을 눌러야 반영된다. 저장은 localStorage 뿐이다. */
 import { $, $$, esc, deepClone, linesOf, hhmmToMin } from './util.js';
 import { S, applySettings, saveSettings } from './store.js';
-import { PHASES, PHASE_NAME, ZONE_SLOTS } from './defaults.js';
+import { PHASES, PHASE_NAME, ZONE_SLOTS, DAYS } from './defaults.js';
 import { fetchNeisMeal } from './meal.js';
 
 const TABS = [
-  { id: 'schedule', label: '시각표' },
+  { id: 'schedule', label: '시간표' },
   { id: 'ment', label: '멘트' },
   { id: 'roster', label: '학생 · 하교' },
   { id: 'load', label: '불러오기' },
   { id: 'mealwx', label: '급식 · 날씨' },
+  { id: 'theme', label: '화면 · 테마' },
 ];
-const TAB_TITLE = { schedule: '시각표 · 자동 전환', ment: '멘트 · 문구', roster: '학생 · 하교 구역', load: 'TV 공개 파일 불러오기', mealwx: '급식 · 날씨' };
+const TAB_TITLE = { schedule: '시간표 · 자동 전환', ment: '멘트 · 문구', roster: '학생 · 하교 구역', load: 'TV 공개 파일 불러오기', mealwx: '급식 · 날씨', theme: '화면 · 테마' };
+const DAY_KO = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금' };
 
 /* ───────── 문자열 ↔ 자료 변환 ───────── */
 export function studentsToText(list) {
@@ -53,6 +55,53 @@ export function parseCleaningZonesText(text) {
 
 /* ───────── TV 공개 파일 정리 (4가지만 남긴다) ───────── */
 const DAY_ALIAS = { mon: 'mon', tue: 'tue', wed: 'wed', thu: 'thu', fri: 'fri', 월: 'mon', 화: 'tue', 수: 'wed', 목: 'thu', 금: 'fri' };
+const dayKeyOfTv = k => DAY_ALIAS[String(k).toLowerCase()] || DAY_ALIAS[String(k)] || '';
+
+/** 하교 구역 하나(요일 하나 또는 단일 목록)를 정문·돌봄·늘봄·방과후 4곳으로 정리 */
+function tvZonesFrom(raw) {
+  let list = null;
+  if (Array.isArray(raw)) list = raw;
+  else if (raw && typeof raw === 'object') {
+    if (raw.members || raw.students || raw.names) list = [raw];
+    else {
+      list = Object.keys(raw).map(k => {
+        if (Array.isArray(raw[k])) return { id: k, members: raw[k] };
+        if (raw[k] && typeof raw[k] === 'object') return { id: k, ...raw[k] };
+        return null;
+      }).filter(Boolean);
+    }
+  }
+  if (!list || !list.length) return null;
+  const idByKo = { '정문': 'gate', '돌봄교실': 'care', '늘봄교실': 'neul', '방과후교실': 'after', '돌봄': 'care', '늘봄': 'neul', '방과후': 'after' };
+  return ZONE_SLOTS.map((slot, idx) => {
+    const hit = list.find((z, i) => {
+      if (!z || typeof z !== 'object') return false;
+      const id = String(z.id || z.key || '').toLowerCase();
+      const nm = String(z.name || z.zone || z.title || '').trim();
+      return id === slot.id || nm === slot.name || idByKo[nm] === slot.id || (!z.id && !nm && i === idx);
+    });
+    if (!hit) return { id: slot.id, name: slot.name, emoji: slot.emoji, members: [] };
+    const members = [];
+    const rawMembers = Array.isArray(hit.members) ? hit.members : (Array.isArray(hit.students) ? hit.students : (Array.isArray(hit.names) ? hit.names : []));
+    rawMembers.slice(0, 40).forEach(m => {
+      if (typeof m === 'string') { if (m.trim()) members.push({ name: m.trim().slice(0, 20), tags: [] }); }
+      else if (m && typeof m === 'object') {
+        const name = String(m.name || m.nm || '').trim();
+        if (!name) return;
+        let tags = m.tags || m.subjects || m.afterSchool || [];
+        if (typeof tags === 'string') tags = tags.split(/[,·\s]+/);
+        tags = (Array.isArray(tags) ? tags : []).map(t => String(t).trim()).filter(Boolean).slice(0, 4);
+        members.push({ name: name.slice(0, 20), tags });
+      }
+    });
+    return {
+      id: slot.id,
+      name: String(hit.name || hit.zone || slot.name).trim().slice(0, 12) || slot.name,
+      emoji: String(hit.emoji || hit.icon || slot.emoji).slice(0, 4) || slot.emoji,
+      members,
+    };
+  });
+}
 export function normalizeTvPublic(input) {
   let j = input;
   if (typeof j === 'string') { try { j = JSON.parse(j); } catch (e) { return { ok: false, error: 'JSON을 읽을 수 없어요' }; } }
@@ -99,51 +148,37 @@ export function normalizeTvPublic(input) {
   if (Array.isArray(ts)) ts = ts.find(Boolean);
   if (ts != null && String(ts).trim()) out.tomorrowSubject = String(ts).trim().slice(0, 20);
 
-  // 하교 구역
-  const zn = p.dismissal || p.zones;
-  let list = null;
-  if (Array.isArray(zn)) list = zn;
-  else if (zn && typeof zn === 'object') {
-    list = Object.keys(zn).map(k => {
-      if (Array.isArray(zn[k])) return { id: k, members: zn[k] };
-      if (zn[k] && typeof zn[k] === 'object') return { id: k, ...zn[k] };
-      return null;
-    }).filter(Boolean);
-  }
-  if (list && list.length) {
-    const idByKo = { '정문': 'gate', '돌봄교실': 'care', '늘봄교실': 'neul', '방과후교실': 'after', '돌봄': 'care', '늘봄': 'neul', '방과후': 'after' };
-    out.zones = ZONE_SLOTS.map((slot, idx) => {
-      const hit = list.find((z, i) => {
-        const id = String(z.id || z.key || '').toLowerCase();
-        const nm = String(z.name || z.zone || z.title || '').trim();
-        return id === slot.id || nm === slot.name || idByKo[nm] === slot.id || (!z.id && !nm && i === idx);
-      });
-      if (!hit) return { id: slot.id, name: slot.name, emoji: slot.emoji, members: [] };
-      const members = [];
-      const raw = Array.isArray(hit.members) ? hit.members : (Array.isArray(hit.students) ? hit.students : (Array.isArray(hit.names) ? hit.names : []));
-      raw.slice(0, 40).forEach(m => {
-        if (typeof m === 'string') { if (m.trim()) members.push({ name: m.trim().slice(0, 20), tags: [] }); }
-        else if (m && typeof m === 'object') {
-          const name = String(m.name || m.nm || '').trim();
-          if (!name) return;
-          let tags = m.tags || m.subjects || m.afterSchool || [];
-          if (typeof tags === 'string') tags = tags.split(/[,·\s]+/);
-          tags = (Array.isArray(tags) ? tags : []).map(t => String(t).trim()).filter(Boolean).slice(0, 4);
-          members.push({ name: name.slice(0, 20), tags });
+  // 하교 구역 — 배열(단일) 또는 요일별(월~금) 객체 모두 받는다
+  const zn = p.dismissalByDay || p.weekDismissal || p.dismissalDays || p.zonesByDay || p.dismissal || p.zones;
+  if (zn && typeof zn === 'object') {
+    if (Array.isArray(zn)) {
+      const z = tvZonesFrom(zn);
+      if (z) out.zones = z;
+    } else {
+      const keys = Object.keys(zn);
+      const dayMap = {};
+      keys.forEach(k => { const dk = dayKeyOfTv(k); if (dk) dayMap[dk] = zn[k]; });
+      if (Object.keys(dayMap).length && Object.keys(dayMap).length === keys.length) {
+        // 요일별 하교 구역
+        const parsed = {};
+        DAYS.forEach(dk => { if (dayMap[dk] != null) { const z = tvZonesFrom(dayMap[dk]); if (z) parsed[dk] = z; } });
+        const first = parsed.mon || parsed.tue || parsed.wed || parsed.thu || parsed.fri || null;
+        if (first) {
+          const byDay = {};
+          DAYS.forEach(dk => { byDay[dk] = parsed[dk] || deepClone(first); });
+          out.zonesByDay = byDay;
+          out.zones = deepClone(byDay.mon);
         }
-      });
-      return {
-        id: slot.id,
-        name: String(hit.name || hit.zone || slot.name).trim().slice(0, 12) || slot.name,
-        emoji: String(hit.emoji || hit.icon || slot.emoji).slice(0, 4) || slot.emoji,
-        members,
-      };
-    });
+      } else {
+        const z = tvZonesFrom(zn);
+        if (z) out.zones = z;
+      }
+    }
   }
   out.className = String(p.className || p['class'] || '').trim().slice(0, 20);
   out.updatedAt = String(p.updatedAt || j.updatedAt || '').slice(0, 32);
   out.kind = kind;
-  const any = out.students || out.zones || out.timetable || out.tomorrowSubject;
+  const any = out.students || out.zones || out.zonesByDay || out.timetable || out.tomorrowSubject;
   if (!any) return { ok: false, error: 'TV 공개 파일 형식이 아니에요 (시간표·하교 구역·이름/번호·내일 과목이 없어요)' };
   return out;
 }
@@ -157,6 +192,7 @@ export class SettingsUI {
     this.onTvImported = onTvImported || (() => {});
     this.draft = null;
     this.tab = 'schedule';
+    this.day = 'mon';
     this.statusMsg = { load: '', meal: '' };
     this.root.addEventListener('input', e => this._onInput(e));
     this.root.addEventListener('click', e => this._onClick(e));
@@ -166,6 +202,7 @@ export class SettingsUI {
   open(tab = 'schedule') {
     this.draft = deepClone(S.settings);
     this.tab = tab;
+    this.day = 'mon';
     this.statusMsg = { load: '', meal: '' };
     this.root.hidden = false;
     this.render();
@@ -293,29 +330,39 @@ export class SettingsUI {
         <div><div class="st-hint" style="margin-bottom:4px">구역별 담당 (한 줄에 ‘구역 | 이름, 이름’)</div>
           <textarea class="st-in" data-p="cleaning.zones" data-type="cleanzones">${esc(cleaningZonesToText(d.cleaning.zones))}</textarea></div>
       </div>
+      <div class="st-row"><span class="st-lab">구역별 담당 보이기</span>${this._sw('cleaning.showZones')}<span class="st-hint">끄면 청소 순서 카드만 화면 가운데에 크게 보여요 (청소 화면에서도 바꿀 수 있어요)</span></div>
+      <div class="st-row"><span class="st-lab">청소 노래 반복</span>
+        <input class="st-in num" type="number" min="1" max="10" data-p="cleaning.repeats" value="${Number(d.cleaning.repeats) || 2}"><span class="st-hint">회 재생한 뒤 멈춰요 (기본 2회)</span>
+      </div>
 
       <div class="st-sec">하교 시간</div>
       <div class="st-row" style="align-items:flex-start"><span class="st-lab">하교 전 체크</span>
         <textarea class="st-in grow" data-p="dismissal.checks" data-type="lines" data-max="3" style="min-height:120px">${esc(d.dismissal.checks.join('\n'))}</textarea>
       </div>
       <div class="st-hint">한 줄에 하나씩 · 최대 3개</div>
+      <div class="st-row"><span class="st-lab">하교 장소 보이기</span>${this._sw('dismissal.showPlaces')}<span class="st-hint">끄면 하교 인사·내일 챙기기·체크리스트만 가운데에 크게 보여요</span></div>
 
       <div class="st-sec">한 줄 공지</div>
       <div class="st-row"><span class="st-lab">공지 문구</span><input class="st-in grow" data-p="notice" value="${esc(d.notice || '')}" placeholder="예: 내일 체육복 챙기기!"></div>`;
   }
 
-  /* ───── 학생·하교 ───── */
+  /* ───── 학생·하교 (하교 구역은 월~금 요일별) ───── */
   _sec_roster() {
     const d = this.draft;
-    const zones = d.zones.map((z, i) => `
+    if (!d.weekZones) d.weekZones = {};
+    const day = DAYS.includes(this.day) ? this.day : 'mon';
+    if (!Array.isArray(d.weekZones[day])) d.weekZones[day] = deepClone(d.zones);
+    const zlist = d.weekZones[day];
+    const zones = zlist.map((z, i) => `
       <div class="st-zone" data-zi="${i}">
         <div class="zh">
-          <input class="st-in em" data-p="zones.${i}.emoji" value="${esc(z.emoji)}" maxlength="4" aria-label="구역 아이콘">
-          <input class="st-in" style="width:240px" data-p="zones.${i}.name" value="${esc(z.name)}" maxlength="12">
+          <input class="st-in em" data-p="weekZones.${day}.${i}.emoji" value="${esc(z.emoji)}" maxlength="4" aria-label="구역 아이콘">
+          <input class="st-in" style="width:240px" data-p="weekZones.${day}.${i}.name" value="${esc(z.name)}" maxlength="12">
           <span class="st-hint">${z.members.length}명 · ‘이름 (과목, 과목)’ 형식으로 과목 태그</span>
         </div>
-        <textarea class="st-in" data-p="zones.${i}.members" data-type="zonemembers">${esc(zoneMembersToText(z.members))}</textarea>
+        <textarea class="st-in" data-p="weekZones.${day}.${i}.members" data-type="zonemembers">${esc(zoneMembersToText(z.members))}</textarea>
       </div>`).join('');
+    const dayTabs = DAYS.map(dk => `<button class="st-daytab ${dk === day ? 'on' : ''}" data-day="${dk}">${DAY_KO[dk]}요일</button>`).join('');
     return `
       <div class="st-two">
         <div>
@@ -325,9 +372,34 @@ export class SettingsUI {
         </div>
         <div>
           <div class="st-sec">하교 구역 (정문 · 돌봄 · 늘봄 · 방과후)</div>
+          <div class="st-daytabs" id="stDayTabs">${dayTabs}<button class="st-copyday" data-act="copy-day" title="이 요일의 하교 구역을 월~금 모두에 복사">월~금 모두에 복사</button></div>
+          <div class="st-hint" style="margin-bottom:6px">요일마다 다르게 정할 수 있어요 — 지금 <b>${DAY_KO[day]}요일</b> 편집 중</div>
           ${zones}
         </div>
       </div>`;
+  }
+
+  /* ───── 화면 · 테마 ───── */
+  _sec_theme() {
+    const d = this.draft;
+    const th = d.theme || { mode: 'basic', force: '' };
+    const seg = (path, cur, opts) => `<div class="st-seg" data-seg="${path}">${opts.map(o => `<button class="st-segbtn ${cur === o.v ? 'on' : ''}" data-setpath="${path}" data-setval="${o.v}">${o.l}</button>`).join('')}</div>`;
+    const seasonNow = ['3~5월 봄', '6~8월 여름', '9~11월 가을', '12~2월 겨울'].join(' · ');
+    return `
+      <div class="st-sec">바탕 테마</div>
+      <div class="st-row"><span class="st-lab">밝은 화면 바탕</span>
+        ${seg('theme.mode', th.mode, [{ v: 'basic', l: '기본 (밝은 파스텔)' }, { v: 'season', l: '계절 자동' }])}
+      </div>
+      <div class="st-hint">계절 자동: ${seasonNow}. 아이 눈높이 사계절 그림이 밝은 화면 바탕에 깔리고 기존 장식 원은 숨겨요. 까만 화면(수업)·칠판은 그대로예요.</div>
+      <div class="st-row" style="margin-top:16px"><span class="st-lab">강제 계절 미리보기</span>
+        ${seg('theme.force', th.force || '', [{ v: '', l: '자동(월 기준)' }, { v: 'spring', l: '봄' }, { v: 'summer', l: '여름' }, { v: 'autumn', l: '가을' }, { v: 'winter', l: '겨울' }])}
+      </div>
+      <div class="st-hint">‘계절 자동’을 고른 뒤 확인용으로 계절을 바꿔 볼 수 있어요. ‘자동’으로 두면 이번 달 계절을 따라가요.</div>
+
+      <div class="st-sec">화면 표시</div>
+      <div class="st-row"><span class="st-lab">청소 구역별 담당</span>${this._sw('cleaning.showZones')}<span class="st-hint">끄면 청소 순서 카드만 화면 정가운데에 보여요</span></div>
+      <div class="st-row"><span class="st-lab">하교 장소(정문·돌봄·늘봄·방과후)</span>${this._sw('dismissal.showPlaces')}<span class="st-hint">끄면 하교 인사·내일 챙기기·체크리스트만 가운데 정렬</span></div>
+      <div class="st-row"><span class="st-lab">날씨·미세먼지 배지</span>${this._sw('weather.show')}<span class="st-hint">하루 4화면(아침·쉬는 시간·점심·하교)의 우상단에 같은 자리로 보여요</span></div>`;
   }
 
   /* ───── 불러오기 ───── */
@@ -364,7 +436,7 @@ export class SettingsUI {
         <button class="st-btn small" data-act="tv-fetch">가져오기</button>
         <span class="st-hint">Apps Script v5 스니펫의 action=tv 읽기 전용 주소</span>
       </div>
-      <div class="st-hint" style="margin-top:10px">시간표·하교 구역·이름/번호·내일 과목만 반영해요. 학급일지의 다른 자료(연락처·상담·출결 등)는 읽지 않아요.</div>`;
+      <div class="st-hint" style="margin-top:10px">시간표·하교 구역·이름/번호·내일 과목만 반영해요. 하교 구역은 요일별(월~금) 파일이면 요일마다 따로, 단일 목록이면 월~금 공통으로 들어가요. 학급일지의 다른 자료(연락처·상담·출결 등)는 읽지 않아요.</div>`;
   }
 
   /* ───── 급식·날씨 ───── */
@@ -404,7 +476,7 @@ export class SettingsUI {
       let v = el.value;
       if (type === 'lines') v = linesOf(v, Number(el.dataset.max) || 20);
       else if (type === 'students') v = parseStudentsText(v);
-      else if (type === 'zonemembers') { const zi = Number(el.closest('.st-zone').dataset.zi); this.draft.zones[zi].members = parseZoneMembersText(v); return; }
+      else if (type === 'zonemembers') { const zi = Number(el.closest('.st-zone').dataset.zi); this.draft.weekZones[this.day][zi].members = parseZoneMembersText(v); return; }
       else if (type === 'cleanzones') v = parseCleaningZonesText(v);
       this._set(el.dataset.p, v);
     }
@@ -426,6 +498,15 @@ export class SettingsUI {
     const el = e.target.closest('button');
     if (!el || !this.draft) return;
     if (el.dataset.tab) { this.tab = el.dataset.tab; this.render(); return; }
+    if (el.dataset.day) {
+      if (DAYS.includes(el.dataset.day)) { this.day = el.dataset.day; this.render(); }
+      return;
+    }
+    if (el.dataset.setpath) {
+      this._set(el.dataset.setpath, el.dataset.setval);
+      this.render();
+      return;
+    }
     if (el.dataset.sw) {
       const path = el.dataset.sw;
       const next = !this._get(path);
@@ -446,6 +527,13 @@ export class SettingsUI {
     const act = el.dataset.act;
     if (act === 'cancel') { this.close(); return; }
     if (act === 'save') { this._save(); return; }
+    if (act === 'copy-day') {
+      const src = deepClone(this.draft.weekZones[this.day]);
+      DAYS.forEach(dk => { this.draft.weekZones[dk] = deepClone(src); });
+      this.onToast(`${DAY_KO[this.day]}요일 하교 구역을 월~금 모두에 복사했어요 · [저장]을 눌러 주세요`);
+      this.render();
+      return;
+    }
     if (act === 'test-chime') { this.onToast('__chime__'); return; }
     if (act === 'tv-file') { const f = $('#tvFile'); if (f) f.click(); return; }
     if (act === 'tv-paste') {
@@ -470,7 +558,15 @@ export class SettingsUI {
     if (r.timetable) { Object.keys(r.timetable).forEach(k => { this.draft.schedule.timetable[k] = r.timetable[k]; }); parts.push('시간표'); }
     if (r.tomorrowSubject) { this.draft.schedule.tomorrowSubject = r.tomorrowSubject; parts.push('내일 과목'); }
     if (r.students) { this.draft.students = r.students; parts.push(`학생 ${r.students.length}명`); }
-    if (r.zones) { this.draft.zones = r.zones; parts.push('하교 구역'); }
+    if (r.zonesByDay) {
+      DAYS.forEach(dk => { this.draft.weekZones[dk] = deepClone(r.zonesByDay[dk]); });
+      this.draft.zones = deepClone(this.draft.weekZones.mon);
+      parts.push('하교 구역(요일별 월~금)');
+    } else if (r.zones) {
+      DAYS.forEach(dk => { this.draft.weekZones[dk] = deepClone(r.zones); });
+      this.draft.zones = deepClone(r.zones);
+      parts.push('하교 구역(월~금 공통)');
+    }
     this.draft.tv = { ...(this.draft.tv || {}), className: r.className || '', updatedAt: r.updatedAt || new Date().toISOString().slice(0, 16).replace('T', ' ') };
     this.onTvImported(this.draft.tv);
     this.statusMsg.load = { ok: true, msg: `불러왔어요 (${srcName || 'TV 공개 파일'}) — ${parts.join(' · ')}. [저장]을 누르면 반영돼요.` };
@@ -523,6 +619,8 @@ export class SettingsUI {
 
   _save() {
     const d = deepClone(this.draft);
+    // 하교 구역: 요일별을 기준으로 통일 (예전 단일 zones 는 월요일 기준으로 동기화)
+    if (d.weekZones) d.zones = deepClone(d.weekZones.mon || d.zones || []);
     // 시간 검증: 시작이 종료보다 늦으면 경고만 (저장은 그대로)
     const bad = [];
     const chk = (a, b, name) => { const ma = hhmmToMin(a), mb = hhmmToMin(b); if (isFinite(ma) && isFinite(mb) && ma >= mb) bad.push(name); };

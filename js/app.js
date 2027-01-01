@@ -1,9 +1,9 @@
-/* app.js — 교실 화면 (class-tv) v1.0 메인
+/* app.js — 교실 화면 (class-tv) v1.1 메인
    시각 기반 자동 전환 · 시계 · 타이머(숫자/파이/스톱워치) · 점심 카운트다운 · 발표·모둠·짝 뽑기 · 청소 음악 ·
-   집중 신호등 · 소음 측정 · 칠판 판서 · 한 줄 공지 · 설정 */
+   집중 신호등 · 소음 측정 · 칠판 판서 · 한 줄 공지 · 도구 시계 · 설정 */
 import { $, $$, esc, clamp, pad2, hhmmToMin, minToHHMM, secToMS, csToStop, dayKeyOf, isoDate, koDateFull, highlightBrackets, shuffle, randInt, linesOf } from './util.js';
 import { S, loadSettings, saveSettings, applySettings, patchSettings, onChange, mealCacheGet } from './store.js';
-import { APP_VERSION, PHASES, PHASE_NAME, ZONE_SLOTS, defaultSettings } from './defaults.js';
+import { APP_VERSION, PHASES, PHASE_NAME, ZONE_SLOTS, defaultSettings, DAYS, SEASONS, SEASON_LABEL, seasonOfMonth } from './defaults.js';
 import { refreshWeather, paintWeather, weatherState, onWeather } from './weather.js';
 import { getTodayMeal } from './meal.js';
 import { unlockAudio, chime, BuiltinMelody } from './audio.js';
@@ -27,11 +27,13 @@ const ZONE_COLORS = ['#2FBF97', '#51B2EC', '#F2A93B', '#EE7E9E'];
 const CHECK_COLORS = ['#35C39B', '#54B4EE', '#F07FA0'];
 const GROUP_COLORS = ['#FF8FA9', '#54B4EE', '#35C39B', '#F2A93B', '#9B7BFF', '#EE7E9E'];
 const DISH_PLATES = ['#C99655', '#7FC46C', '#F0764A', '#E3BE6C', '#E8665A', '#FF9F1C', '#8B9DE8'];
-const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'dismissal', 'signal', 'noise', 'notice', 'chalk'];
+const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'dismissal', 'signal', 'noise', 'notice', 'chalk', 'clock'];
 const SCREEN_EL = {
   morning: 'scr-morning', break: 'scr-break', lunch: 'scr-lunch', 'class': 'scr-class', cleaning: 'scr-cleaning',
-  timer: 'scr-timer', pick: 'scr-pick', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', notice: 'scr-notice', chalk: 'scr-chalk',
+  timer: 'scr-timer', pick: 'scr-pick', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock',
 };
+const DAY_SCREENS = ['morning', 'break', 'lunch', 'cleaning', 'dismissal'];
+const TOOL_SCREENS = ['timer', 'pick', 'signal', 'noise', 'notice', 'chalk', 'clock'];
 
 let current = 'morning';       // 지금 활성 화면 id (timer / stopwatch 모두 'timer')
 let meal = { dishes: [], source: 'none' };
@@ -41,13 +43,15 @@ let toastTimer = null;
 /* 타이머 상태 (숫자·파이 공용) */
 const tstate = { total: 180, remain: 180, running: false, endAt: 0, done: false, tab: 'timer', lastQuick: 3 };
 /* 스톱워치 */
-const sw = { acc: 0, running: false, startAt: 0 };
+const sw = { acc: 0, running: false, startAt: 0, laps: [] };
 /* 점심 카운트다운 */
 const lstate = { total: 20 * 60, base: 20 * 60, remain: 20 * 60, running: false, endAt: 0, done: false, inited: false };
 /* 뽑기 */
-const pickState = { current: null, excluded: new Set(), tab: 'one', groupCount: 4, groups: null, pairs: null, busy: false };
-/* 청소 음악 */
-const music = { audio: null, url: '', name: '', playing: false, melody: new BuiltinMelody(), usingFile: false };
+const pickState = { current: null, excluded: new Set(), tab: 'one', groupCount: 4, groups: null, pairs: null, busy: false, studentsByNo: null };
+/* 청소 음악 — 저장소에 번들한 assets/cleaning-song.mp3 기본 2회 반복 */
+const music = { audio: null, blobUrl: '', name: '청소 노래', playing: false, startedOnce: false, melody: null, usingFile: true, rounds: 0, finished: false, broken: false };
+let cleaningEdit = false;
+let clockBuilt = false;
 
 /* ══════════════ 2. 토스트 ══════════════ */
 function toast(msg, ms = 2400) {
@@ -60,6 +64,21 @@ function toast(msg, ms = 2400) {
 }
 
 /* ══════════════ 3. 화면 전환 ══════════════ */
+function sectionOf(id) {
+  if (DAY_SCREENS.includes(id)) return 'day';
+  if (TOOL_SCREENS.includes(id)) return 'tool';
+  return '';
+}
+function hidePops() {
+  $$('.screenpop').forEach(p => { p.hidden = true; });
+}
+function togglePop(name) {
+  const pop = document.getElementById(name === 'day' ? 'dayPop' : 'toolPop');
+  const other = document.getElementById(name === 'day' ? 'toolPop' : 'dayPop');
+  if (other) other.hidden = true;
+  if (pop) pop.hidden = !pop.hidden;
+}
+
 function setActiveScreen(id) {
   SCREEN_IDS.forEach(s => {
     const el = document.getElementById(SCREEN_EL[s]);
@@ -67,9 +86,11 @@ function setActiveScreen(id) {
   });
   document.body.dataset.screen = id;
   current = id;
-  // 도크 강조
-  const goKey = id === 'timer' ? (tstate.tab === 'stopwatch' ? 'stopwatch' : 'timer') : (id === 'signal' ? 'signal' : id);
-  $$('#dock .dbtn[data-go]').forEach(b => b.classList.toggle('active', b.dataset.go === goKey && !b.classList.contains('auto') && !b.classList.contains('off')));
+  // 도크 강조 — 하루 / 도구 두 갈래
+  const sec = sectionOf(id);
+  $('#dockDay')?.classList.toggle('active', sec === 'day');
+  $('#dockTool')?.classList.toggle('active', sec === 'tool');
+  hidePops();
   document.documentElement.style.background = '';
 }
 
@@ -106,24 +127,18 @@ function showScreen(id, opts = {}) {
   else if (id === 'lunch') enterLunch(!!opts.auto);
   else if (id === 'cleaning') renderCleaning();
   else if (id === 'timer') enterTimer();
-  else if (id === 'pick') enterPick();
+  else if (id === 'pick') enterPick(prev !== 'pick');
   else if (id === 'dismissal') renderDismissal();
   else if (id === 'signal') renderSignal();
   else if (id === 'noise') { if (noiseMeter) noiseMeter.open(); }
   else if (id === 'notice') renderNotice();
+  else if (id === 'clock') enterClock();
   else if (id === 'chalk') { /* 칠판은 그대로 */ }
   syncAutoBtn();
 }
 
-function toggleScreenPop() {
-  const pop = $('#screenPop');
-  if (!pop) return;
-  pop.hidden = !pop.hidden;
-}
-
 function syncAutoBtn() {
-  const pop = $('#screenPop');
-  if (pop && !pop.hidden) pop.hidden = true;
+  hidePops();
   const b = $('#dockAuto');
   if (!b) return;
   const auto = S.settings.autoSwitch && !S.session.manual;
@@ -214,10 +229,16 @@ function autoTick(now, force = false) {
 
 /* ══════════════ 5. 시계·아침 화면 ══════════════ */
 let lastClockText = '';
+function paintGlobalDate(d = new Date()) {
+  const el = $('#gDate');
+  if (!el) return;
+  const t = koDateFull(d);
+  if (el.textContent !== t) el.textContent = t;
+}
 function renderMorning() {
   const d = new Date();
   $('#morClock').textContent = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-  $('#morDate').textContent = koDateFull(d);
+  paintGlobalDate(d);
   $('#morPhase').textContent = phaseLabelAt(d);
   const head = String(S.settings.morning.headline || '').trim();
   const sp = head.indexOf(' ');
@@ -407,57 +428,181 @@ function lunchTick() {
 }
 
 /* ══════════════ 8. 청소 시간 ══════════════ */
+function repeatCount() {
+  return clamp(Math.round(Number(S.settings.cleaning.repeats) || 2), 1, 10);
+}
+function cleaningZones() {
+  if (!Array.isArray(S.settings.cleaning.zones)) S.settings.cleaning.zones = [];
+  return S.settings.cleaning.zones;
+}
+function initMusic() {
+  music.melody = new BuiltinMelody({
+    onEnd: () => { music.playing = false; music.finished = true; paintCleaningMusic(); },
+  });
+  if (music.audio) return;
+  const a = new Audio();
+  a.preload = 'metadata';
+  a.loop = false;
+  a.src = 'assets/cleaning-song.mp3';
+  a.addEventListener('ended', onMusicEnded);
+  a.addEventListener('error', onMusicError);
+  music.audio = a;
+  music.name = '청소 노래';
+  music.usingFile = true;
+  music.rounds = 0; music.finished = false; music.broken = false;
+}
+function setMusicVolume(v) {
+  if (music.audio) music.audio.volume = clamp(v / 100, 0, 1);
+  if (music.melody) music.melody.setVolume(v / 100);
+}
+function onMusicEnded() {
+  music.rounds += 1;
+  if (music.rounds < repeatCount()) {
+    try { music.audio.currentTime = 0; } catch (e) { /* 무시 */ }
+    music.audio.play().then(() => { music.playing = true; paintCleaningMusic(); }).catch(() => { music.playing = false; paintCleaningMusic(); });
+  } else {
+    music.playing = false;
+    music.finished = true;
+    try { music.audio.pause(); } catch (e) { /* 무시 */ }
+    paintCleaningMusic();
+  }
+}
+function onMusicError() {
+  if (!music.usingFile || music.broken) return;
+  music.broken = true;
+  music.usingFile = false;
+  music.name = '내장 멜로디';
+  if (music.playing) startMelody();
+  else paintCleaningMusic();
+  if (current === 'cleaning') toast('청소 노래를 읽지 못해 내장 멜로디로 재생해요');
+}
+function startMelody() {
+  const v = clamp((Number(S.settings.cleaning.volume) || 0) / 100, 0, 1);
+  music.melody.setVolume(v);
+  music.melody.start(repeatCount());
+  music.playing = true; music.startedOnce = true; music.finished = false;
+  paintCleaningMusic();
+}
+
 function renderCleaning() {
   const c = S.settings.cleaning;
+  const showZones = c.showZones !== false;
+  const scr = $('#scr-cleaning');
+  scr.classList.toggle('zones-off', !showZones);
+  $('#clZonesBlock').hidden = !showZones;
+  const zt = $('#clZonesToggle');
+  zt.classList.toggle('on', showZones);
+  zt.setAttribute('aria-pressed', showZones ? 'true' : 'false');
   $('#clSteps').innerHTML = c.steps.slice(0, 4).map((t, i) => `
     <div class="cl-step"><div class="n" style="background:${STEP_COLORS[i % 4]}">${i + 1}</div><div class="t">${esc(t)}</div></div>`).join('');
-  $('#clZones').innerHTML = c.zones.slice(0, 4).map((z, i) => `
-    <div class="cl-zone"><span class="zn" style="background:${ZONE_COLORS[i % 4]}">${esc(z.name)}</span><span class="nm">${z.names.map(esc).join('<em>·</em>')}</span></div>`).join('');
-  $('#clVol').value = String(S.settings.cleaning.volume);
+  renderCleaningZones();
+  $('#clRepVal').textContent = String(repeatCount());
+  $('#clVol').value = String(c.volume);
   paintCleaningMusic();
+}
+
+function renderCleaningZones() {
+  const zones = cleaningZones();
+  const box = $('#clZones');
+  if (cleaningEdit) {
+    box.innerHTML = zones.length ? zones.map((z, i) => `
+      <div class="cl-zone editing">
+        <input class="cl-zin zname" data-zi="${i}" data-zf="name" value="${esc(z.name)}" maxlength="14" aria-label="구역 이름" placeholder="구역 이름">
+        <input class="cl-zin znames" data-zi="${i}" data-zf="names" value="${esc((z.names || []).join(', '))}" aria-label="담당 학생 이름" placeholder="이름, 이름">
+        <button class="cl-zdel" data-zdel="${i}" title="이 구역 삭제" aria-label="구역 삭제">✕</button>
+      </div>`).join('') : '<div class="cl-zempty">구역이 없어요 — 아래 ‘구역 추가’를 눌러 보세요</div>';
+    $('#clZoneAdd').hidden = zones.length >= 4;
+  } else {
+    box.innerHTML = zones.map((z, i) => `
+      <div class="cl-zone"><span class="zn" style="background:${ZONE_COLORS[i % 4]}">${esc(z.name)}</span><span class="nm">${(z.names || []).length ? (z.names || []).map(esc).join('<em>·</em>') : '<i class="cl-noassign">담당 없음</i>'}</span></div>`).join('');
+    $('#clZoneAdd').hidden = true;
+  }
+  const eb = $('#clEditBtn');
+  eb.classList.toggle('on', cleaningEdit);
+  $('#clEditLabel').textContent = cleaningEdit ? '완료' : '고치기';
+}
+
+function commitCleaningZones(nextZones) {
+  const clean = (nextZones || []).slice(0, 4).map(z => ({
+    name: String(z.name || '').trim().slice(0, 16) || '구역',
+    names: (Array.isArray(z.names) ? z.names : []).map(s => String(s).trim()).filter(Boolean).slice(0, 6),
+  }));
+  patchSettings(s => { s.cleaning.zones = clean; }, 'cleaning-zones');
+}
+
+function onCleaningZoneEdit(e) {
+  const inp = e.target.closest('.cl-zin');
+  if (!inp) return;
+  const i = Number(inp.dataset.zi), f = inp.dataset.zf;
+  const zones = cleaningZones();
+  if (!zones[i]) return;
+  if (f === 'name') {
+    const v = inp.value.trim().slice(0, 16);
+    if (!v) { renderCleaningZones(); return; }
+    zones[i].name = v;
+  } else if (f === 'names') {
+    zones[i].names = inp.value.split(/[,、·]/).map(s => s.trim()).filter(Boolean).slice(0, 6);
+  }
+  commitCleaningZones(zones);
 }
 
 function paintCleaningMusic() {
   $('#clTrack').textContent = music.name || '청소 노래';
-  $('#clPlay').classList.toggle('on', music.playing);
-  $('#clPause').classList.toggle('on', !music.playing && music.startedOnce);
-  const v = Number(S.settings.cleaning.volume) || 0;
-  if (music.audio) music.audio.volume = clamp(v / 100, 0, 1);
-  music.melody.setVolume(v / 100);
+  $('#clPlay').classList.toggle('on', !!music.playing);
+  $('#clPause').classList.toggle('on', !music.playing && !!music.startedOnce && !music.finished);
+  setMusicVolume(Number(S.settings.cleaning.volume) || 0);
 }
 
 function cleaningPlay() {
   unlockAudio();
-  const v = clamp((Number(S.settings.cleaning.volume) || 0) / 100, 0, 1);
-  if (music.usingFile && music.audio) {
+  const v = clamp((Number(S.settings.cleaning.volume) || 0), 0, 100);
+  if (music.usingFile && music.audio && !music.broken) {
     music.melody.stop();
-    music.audio.volume = v;
-    music.audio.play().then(() => { music.playing = true; music.startedOnce = true; paintCleaningMusic(); }).catch(() => { music.playing = false; paintCleaningMusic(); });
-  } else {
-    music.melody.setVolume(v);
-    music.melody.start();
+    music.audio.volume = v / 100;
+    const dur = Number.isFinite(music.audio.duration) ? music.audio.duration : 0;
+    if (music.finished || music.audio.ended || (dur && music.audio.currentTime >= dur - 0.08)) {
+      try { music.audio.currentTime = 0; } catch (e) { /* 무시 */ }
+      music.rounds = 0;
+      music.finished = false;
+    }
     music.playing = true; music.startedOnce = true;
+    music.audio.play().then(() => { music.playing = true; paintCleaningMusic(); }).catch(() => { startMelody(); });
     paintCleaningMusic();
+  } else {
+    startMelody();
   }
 }
 function cleaningPause() {
-  if (music.audio) music.audio.pause();
-  music.melody.stop();
+  if (music.audio && music.usingFile) { try { music.audio.pause(); } catch (e) { /* 무시 */ } }
+  if (music.melody) music.melody.stop();
   music.playing = false;
   paintCleaningMusic();
 }
 function cleaningPickFile(file) {
   if (!file) return;
-  if (!music.audio) { music.audio = new Audio(); music.audio.loop = true; }
-  if (music.url) { try { URL.revokeObjectURL(music.url); } catch (e) { /* 무시 */ } }
-  music.url = URL.createObjectURL(file);
-  music.audio.src = music.url;
-  music.audio.loop = true;
-  music.usingFile = true;
-  music.name = file.name.replace(/\.[^.]+$/, '').slice(0, 18);
+  if (!music.audio) initMusic();
+  if (music.blobUrl) { try { URL.revokeObjectURL(music.blobUrl); } catch (e) { /* 무시 */ } }
+  music.blobUrl = URL.createObjectURL(file);
+  music.audio.src = music.blobUrl;
+  music.audio.loop = false;
+  try { music.audio.load(); } catch (e) { /* 무시 */ }
+  music.usingFile = true; music.broken = false;
+  music.name = file.name.replace(/\.[^.]+$/, '').slice(0, 16) || '청소 노래';
+  music.rounds = 0; music.finished = false;
   if (music.playing) cleaningPause();
   paintCleaningMusic();
   cleaningPlay();
+}
+function setRepeat(n) {
+  const v = clamp(Math.round(n), 1, 10);
+  patchSettings(s => { s.cleaning.repeats = v; }, 'cleaning-repeats');
+  $('#clRepVal').textContent = String(v);
+}
+function toggleCleaningZones() {
+  const next = !(S.settings.cleaning.showZones !== false);
+  patchSettings(s => { s.cleaning.showZones = next; }, 'cleaning-show-zones');
+  if (!next) cleaningEdit = false;
+  renderCleaning();
 }
 
 /* ══════════════ 9. 타이머 · 파이 타이머 · 스톱워치 ══════════════ */
@@ -466,18 +611,20 @@ function enterTimer() {
   $$('#tmTabs .tm-tab').forEach(b => b.classList.toggle('on', b.dataset.tmode === tab));
   $$('.scr-timer .tm-panel').forEach(p => { p.hidden = p.dataset.tpanel !== tab; });
   $('#tmMins').hidden = tab === 'stopwatch';
+  $('#swLap').hidden = tab !== 'stopwatch';
+  $('#tmResetLabel').textContent = tab === 'stopwatch' ? '전체 리셋' : '초기화';
+  $('#scr-timer').classList.toggle('tab-stopwatch', tab === 'stopwatch');
   $$('.scr-timer .tm-panel[data-tpanel="pie"] .pie-wrap').forEach(el => el.classList.toggle('done', tstate.done));
   if (tab === 'pie' && !$('#pieSvg')._built) buildPieDial();
   paintTimer();
   paintStopwatch();
+  paintLaps();
 }
 
 function setTimerTab(tab) {
   if (!['timer', 'pie', 'stopwatch'].includes(tab)) return;
   tstate.tab = tab;
   enterTimer();
-  const goKey = tab === 'stopwatch' ? 'stopwatch' : 'timer';
-  $$('#dock .dbtn[data-go]').forEach(b => b.classList.toggle('active', b.dataset.go === goKey && !b.classList.contains('auto') && !b.classList.contains('off')));
 }
 
 function setTimerTotal(sec) {
@@ -612,7 +759,6 @@ function updatePieSector(f) {
 
 /* 스톱워치 */
 function swElapsed() { return sw.acc + (sw.running ? performance.now() - sw.startAt : 0); }
-function paintsw() {}
 function paintStopwatch() {
   const ms = swElapsed();
   const txt = csToStop(ms);
@@ -621,39 +767,76 @@ function paintStopwatch() {
 }
 function swStart() { if (sw.running) return; sw.startAt = performance.now(); sw.running = true; paintStopwatch(); }
 function swPause() { if (!sw.running) return; sw.acc += performance.now() - sw.startAt; sw.running = false; paintStopwatch(); }
-function swReset() { sw.running = false; sw.acc = 0; paintStopwatch(); }
+function swReset() { sw.running = false; sw.acc = 0; sw.laps = []; paintStopwatch(); paintLaps(); }
+function swLap() {
+  const ms = swElapsed();
+  if (ms < 10) { toast('스톱워치를 시작한 뒤 기록해 주세요'); return; }
+  const prev = sw.laps.length ? sw.laps[sw.laps.length - 1].total : 0;
+  sw.laps.push({ n: sw.laps.length + 1, total: ms, split: ms - prev });
+  paintLaps(true);
+}
+function paintLaps(scroll = false) {
+  const box = $('#swLaps');
+  if (!box) return;
+  if (!sw.laps.length) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = sw.laps.map(l => `<div class="sw-lap"><span class="n">${l.n}</span><span class="t">${csToStop(l.total)}</span><span class="s">+${csToStop(l.split)}</span></div>`).join('');
+  if (scroll) box.scrollTop = box.scrollHeight;
+}
 
 function timerMainStart() { if (tstate.tab === 'stopwatch') swStart(); else timerStart(); }
 function timerMainPause() { if (tstate.tab === 'stopwatch') swPause(); else timerPause(); }
 function timerMainReset() { if (tstate.tab === 'stopwatch') swReset(); else timerReset(); }
 
 /* ══════════════ 10. 다음은 누구 차례? ══════════════ */
-function enterPick() {
-  if (!pickState.current) pickOne(false);
+/** 화면에 들어온 순간(또는 [저장] 뒤)에는 결과를 비워 ‘?’만 보여 준다 */
+function resetPickEntry() {
+  pickState.current = null;
+  pickState.busy = false;
+  pickState.groups = null;
+  pickState.pairs = null;
+}
+function enterPick(reset = true) {
+  if (reset) resetPickEntry();
   paintPick();
-  if (pickState.tab === 'group' && !pickState.groups) makeGroups();
-  if (pickState.tab === 'pair' && !pickState.pairs) makePairs();
 }
 
 function paintPick() {
   $$('#pkTabs .pk-tab').forEach(b => b.classList.toggle('on', b.dataset.pmode === pickState.tab));
   $$('.scr-pick .pk-panel').forEach(p => { p.hidden = p.dataset.ppanel !== pickState.tab; });
   const cur = pickState.current;
+  $('#pkParty').hidden = !cur;
   if (cur) {
     $('#pkNo').textContent = String(cur.no);
     $('#pkName').textContent = cur.name;
-  } else if (pickState.busy) {
-    // 섞는 중 표시는 pickOne 이 직접 바꾼다
   } else {
     $('#pkNo').textContent = '?';
-    $('#pkName').textContent = '준비됐어요';
+    $('#pkName').textContent = '?';
   }
-  const ex = Array.from(pickState.excluded).map(no => pickState.studentsByNo && pickState.studentsByNo.get(no)).filter(Boolean).map(s => `${s.no}번 ${s.name}`);
+  $('#pkAgainLabel').textContent = cur ? '다시 뽑기' : '뽑기';
+  $('#pkSkip').disabled = !cur || pickState.busy;
   $('#pkResetLabel').textContent = pickState.excluded.size ? `제외 초기화 (${pickState.excluded.size})` : '제외 초기화';
   $('#pkReset').disabled = pickState.excluded.size === 0;
+  // 제외된 이름 — 한눈에 보이는 이름 칩
+  const map = new Map((S.settings.students || []).map(s => [s.no, s]));
+  pickState.studentsByNo = map;
+  const ex = Array.from(pickState.excluded).map(no => map.get(no)).filter(Boolean).sort((a, b) => a.no - b.no);
   const exEl = $('#pkExcluded');
-  if (ex.length) { exEl.hidden = false; exEl.textContent = '제외된 친구: ' + ex.join(' · '); }
-  else exEl.hidden = true;
+  if (ex.length) {
+    exEl.hidden = false;
+    exEl.innerHTML = `<span class="pk-exlab">제외된 친구 ${ex.length}명</span>` + ex.map(s => `<span class="pk-exchip"><b>${s.no}</b>${esc(s.name)}</span>`).join('');
+  } else {
+    exEl.hidden = true;
+    exEl.innerHTML = '';
+  }
+  // 모둠 수 버튼 강조
+  $$('#pkCounts button').forEach(b => b.classList.toggle('on', Number(b.dataset.gc) === pickState.groupCount));
+  if (pickState.tab === 'group') {
+    if (pickState.groups) renderGroups(); else paintGroupPlaceholder();
+  }
+  if (pickState.tab === 'pair') {
+    if (pickState.pairs) renderPairs(); else paintPairPlaceholder();
+  }
 }
 
 function pickPool() {
@@ -674,7 +857,7 @@ function pickOne(animate = true) {
   const chosen = pool[randInt(pool.length)];
   if (!animate) { pickState.current = chosen; paintPick(); return; }
   pickState.busy = true;
-  const all = S.settings.students || [];
+  $('#pkSkip').disabled = true;
   const t0 = performance.now();
   const step = () => {
     const t = performance.now() - t0;
@@ -695,7 +878,8 @@ function pickOne(animate = true) {
 function pickSkip() {
   if (pickState.busy) return;
   const cur = pickState.current;
-  if (cur) pickState.excluded.add(cur.no);
+  if (!cur) return;
+  pickState.excluded.add(cur.no);
   const pool = pickPool();
   if (!pool.length) {
     pickState.current = cur;
@@ -711,16 +895,40 @@ function pickResetExcluded() {
   paintPick();
 }
 
+function groupLayout(n) {
+  const cols = n <= 4 ? n : 3;
+  const rows = Math.ceil(n / cols);
+  return { cols, rows };
+}
+
+function paintGroupPlaceholder() {
+  const n = clamp(pickState.groupCount, 2, 6);
+  const { cols, rows } = groupLayout(n);
+  const grid = $('#pkGroups');
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
+  grid.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
+  grid.innerHTML = Array.from({ length: n }, (_, i) => `
+    <div class="pkg-card placeholder">
+      <div class="pkg-head" style="background:${GROUP_COLORS[i % GROUP_COLORS.length]}">모둠 ${i + 1}</div>
+      <div class="pkg-names pkg-q"><span>?</span></div>
+    </div>`).join('');
+}
+
 function makeGroups() {
   const st = shuffle(S.settings.students || []);
   const n = clamp(pickState.groupCount, 2, 6);
   const groups = Array.from({ length: n }, () => []);
   st.forEach((s, i) => groups[i % n].push(s));
   pickState.groups = groups;
+  paintPick();
+}
+
+function renderGroups() {
+  const groups = pickState.groups || [];
+  const n = groups.length;
+  const { cols, rows } = groupLayout(n);
   const maxN = Math.max(...groups.map(g => g.length), 1);
   const fs = maxN <= 3 ? 54 : maxN <= 4 ? 50 : maxN <= 5 ? 46 : maxN <= 6 ? 42 : maxN <= 7 ? 38 : maxN <= 9 ? 33 : 28;
-  const cols = n <= 4 ? n : 3;
-  const rows = Math.ceil(n / cols);
   const grid = $('#pkGroups');
   grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
   grid.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
@@ -731,17 +939,38 @@ function makeGroups() {
     </div>`).join('');
 }
 
+function pairGridParams(n) {
+  const fs = n <= 6 ? 46 : n <= 8 ? 42 : 36;
+  const ch = n <= 5 ? 96 : n <= 7 ? 84 : 74;
+  return { fs, ch };
+}
+
+function paintPairPlaceholder() {
+  const st = S.settings.students || [];
+  const n = Math.max(1, Math.ceil(st.length / 2));
+  const { fs, ch } = pairGridParams(n);
+  const el = $('#pkPairs');
+  el.style.gridTemplateRows = `repeat(${Math.ceil(n / 2)}, ${ch}px)`;
+  if (!st.length) { el.innerHTML = '<div class="pk-empty">학생 목록이 비어 있어요</div>'; return; }
+  el.innerHTML = Array.from({ length: n }, () => `
+    <div class="pkp-card placeholder" style="font-size:${fs}px;height:${ch - 4}px"><span class="qmark">?</span><span class="x">♥</span><span class="qmark">?</span></div>`).join('');
+}
+
 function makePairs() {
   const st = shuffle(S.settings.students || []);
   const pairs = [];
   for (let i = 0; i < st.length; i += 2) pairs.push(st.slice(i, i + 2));
   pickState.pairs = pairs;
+  paintPick();
+}
+
+function renderPairs() {
+  const pairs = pickState.pairs || [];
   const el = $('#pkPairs');
   const n = pairs.length;
-  // 10짝(20명)까지 한 화면에 — 많으면 글씨를 줄인다
-  const fs = n <= 6 ? 46 : n <= 8 ? 42 : 36;
-  const ch = n <= 5 ? 96 : n <= 7 ? 84 : 74;
+  const { fs, ch } = pairGridParams(n);
   el.style.gridTemplateRows = `repeat(${Math.ceil(n / 2)}, ${ch}px)`;
+  if (!n) { el.innerHTML = '<div class="pk-empty">학생 목록이 비어 있어요</div>'; return; }
   el.innerHTML = pairs.map(p => {
     if (p.length === 2) {
       return `<div class="pkp-card" style="font-size:${fs}px;height:${ch - 4}px"><span class="no">${p[0].no}</span>${esc(p[0].name)}<span class="x">♥</span><span class="no">${p[1].no}</span>${esc(p[1].name)}</div>`;
@@ -764,12 +993,24 @@ function nextSchoolDaySubject(now) {
   return '';
 }
 
+function dismissalZonesFor(now) {
+  const key = dayKeyOf(now) || 'mon';
+  const week = S.settings.weekZones || {};
+  if (Array.isArray(week[key])) return week[key];
+  return S.settings.zones || [];
+}
+
 function renderDismissal() {
   const now = new Date();
   $('#diClock').textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
   const subj = nextSchoolDaySubject(now);
-  $('#diTomorrow').textContent = subj ? `내일 ‘${subj}’ 챙기기` : '내일 준비물 챙기기';
-  const zones = S.settings.zones || [];
+  const hasSubj = !!subj;
+  $('#diTomorrow').textContent = hasSubj ? `내일 ‘${subj}’ 챙기기` : '내일 준비물 챙기기';
+  const scr = $('#scr-dismissal');
+  scr.classList.toggle('big-notice', hasSubj);
+  const showPlaces = S.settings.dismissal.showPlaces !== false;
+  scr.classList.toggle('places-off', !showPlaces);
+  const zones = dismissalZonesFor(now);
   $('#diGrid').innerHTML = ZONE_SLOTS.map((slot, i) => {
     const z = zones[i] || { name: slot.name, emoji: slot.emoji, members: [] };
     const members = z.members || [];
@@ -791,6 +1032,21 @@ function renderDismissal() {
   }).join('');
   $('#diChecks').innerHTML = (S.settings.dismissal.checks || []).slice(0, 3).map((t, i) => `
     <div class="di-chk"><div class="n" style="background:${CHECK_COLORS[i % 3]}">${i + 1}</div><div class="t">${esc(t)}</div></div>`).join('');
+  fitDismissalNames();
+}
+
+/** 하교 카드가 줄어든 만큼 이름 글씨를 줄여 잘림이 없게 한다 */
+function fitDismissalNames() {
+  const scr = $('#scr-dismissal');
+  if (!scr || !scr.classList.contains('active')) return;
+  scr.querySelectorAll('.di-names').forEach(el => {
+    let fs = parseFloat(el.style.fontSize) || 40;
+    let guard = 0;
+    while (el.scrollHeight > el.clientHeight + 1 && fs > 18 && guard++ < 30) {
+      fs -= 2;
+      el.style.fontSize = fs + 'px';
+    }
+  });
 }
 
 /* ══════════════ 12. 집중 신호등 ══════════════ */
@@ -798,13 +1054,9 @@ function renderSignal() {
   const sg = S.settings.signal;
   const lv = sg.level || 'y';
   $$('.scr-signal .bay').forEach(b => b.classList.toggle('on', b.dataset.lv === lv));
-  $('#sgLabG').textContent = sg.labels[0] || '자유롭게';
+    $('#sgLabG').textContent = sg.labels[0] || '자유롭게';
   $('#sgLabY').textContent = sg.labels[1] || '속닥속닥';
   $('#sgLabR').textContent = sg.labels[2] || '조용히!';
-  $('#sgSelG').textContent = (sg.labels[0] || '자유').replace(/[!！]$/, '');
-  $('#sgSelY').textContent = (sg.labels[1] || '속닥속닥').replace(/[!！]$/, '');
-  $('#sgSelR').textContent = (sg.labels[2] || '조용히').replace(/[!！]$/, '');
-  $$('#sgSel button').forEach(b => b.classList.toggle('on', b.dataset.lv === lv));
   const idx = lv === 'r' ? 2 : lv === 'y' ? 1 : 0;
   $('#sgMsg').innerHTML = highlightBrackets(sg.msgs[idx] || '');
 }
@@ -870,10 +1122,93 @@ function commitNoticeEdit() {
 /* ══════════════ 14. 날씨 · 급식 ══════════════ */
 function paintWeatherEls(st) {
   paintWeather($('#weatherGlobal'), st);
-  $$('.dis-weather, .cl-weather').forEach(el => paintWeather(el, st));
 }
 onWeather(paintWeatherEls);
 async function updateWeather(force = false) { await refreshWeather(S.settings, force); paintWeatherEls(weatherState()); }
+
+/* ══════════════ 14-b. 바탕 테마 (기본 / 계절 자동) ══════════════ */
+function currentSeason(d = new Date()) {
+  const f = S.settings.theme && S.settings.theme.force;
+  if (f && SEASONS.includes(f)) return f;
+  return seasonOfMonth(d.getMonth());
+}
+function applyTheme() {
+  const th = S.settings.theme || {};
+  const on = th.mode === 'season';
+  document.body.classList.toggle('theme-season', on);
+  document.body.dataset.season = on ? currentSeason() : '';
+}
+
+/* ══════════════ 14-c. 🕰 시계 도구 ══════════════ */
+function clockFaceInit() {
+  const svg = $('#ckFace');
+  if (!svg || clockBuilt) return;
+  let ticks = '', nums = '';
+  for (let i = 0; i < 60; i++) {
+    const a = (i * 6 - 90) * Math.PI / 180;
+    const major = i % 5 === 0;
+    const r1 = major ? 250 : 257, r2 = major ? 222 : 242;
+    const x1 = 300 + r1 * Math.cos(a), y1 = 300 + r1 * Math.sin(a);
+    const x2 = 300 + r2 * Math.cos(a), y2 = 300 + r2 * Math.sin(a);
+    ticks += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${major ? '#5E90BF' : '#B4D0E7'}" stroke-width="${major ? 10 : 4}" stroke-linecap="round"/>`;
+  }
+  for (let n = 1; n <= 12; n++) {
+    const a = (n * 30 - 90) * Math.PI / 180;
+    const x = 300 + 184 * Math.cos(a), y = 300 + 184 * Math.sin(a) + 22;
+    nums += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" class="ck-num">${n}</text>`;
+  }
+  svg.innerHTML = `
+    <defs><radialGradient id="ckFaceG" cx="38%" cy="32%" r="80%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F2F8FF"/></radialGradient></defs>
+    <circle cx="300" cy="300" r="292" fill="#FFFFFF" stroke="#CFE4F8" stroke-width="6"/>
+    <circle cx="300" cy="300" r="272" fill="url(#ckFaceG)" stroke="#E1EFFC" stroke-width="4"/>
+    ${ticks}${nums}
+    <g id="ckHourG"><line x1="300" y1="326" x2="300" y2="178" stroke="#1E3552" stroke-width="22" stroke-linecap="round"/></g>
+    <g id="ckMinG"><line x1="300" y1="338" x2="300" y2="112" stroke="#2E6EAA" stroke-width="14" stroke-linecap="round"/></g>
+    <g id="ckSecG"><line x1="300" y1="352" x2="300" y2="82" stroke="#F0607F" stroke-width="5" stroke-linecap="round"/><circle cx="300" cy="352" r="11" fill="#F0607F"/></g>
+    <circle cx="300" cy="300" r="15" fill="#1E3552"/><circle cx="300" cy="300" r="6" fill="#FFFFFF"/>
+  `;
+  clockBuilt = true;
+}
+
+function paintClock() {
+  const now = new Date();
+  const ms = now.getMilliseconds();
+  const s = now.getSeconds() + ms / 1000;
+  const m = now.getMinutes() + s / 60;
+  const h = (now.getHours() % 12) + m / 60;
+  const hG = document.getElementById('ckHourG');
+  const mG = document.getElementById('ckMinG');
+  const sG = document.getElementById('ckSecG');
+  if (hG) hG.setAttribute('transform', `rotate(${(h * 30).toFixed(2)} 300 300)`);
+  if (mG) mG.setAttribute('transform', `rotate(${(m * 6).toFixed(2)} 300 300)`);
+  if (sG) sG.setAttribute('transform', `rotate(${(s * 6).toFixed(2)} 300 300)`);
+  const mer = now.getHours() < 12 ? '오전' : '오후';
+  const h12 = now.getHours() % 12 || 12;
+  const sub = `${mer} ${h12}:${pad2(now.getMinutes())} · ${koDateFull(now)}`;
+  const subEl = $('#ckAnalogSub');
+  if (subEl && subEl.textContent !== sub) subEl.textContent = sub;
+  const merEl = $('#ckMer');
+  if (merEl && merEl.textContent !== mer) merEl.textContent = mer;
+  const hms = `${pad2(h12)}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+  const hmsEl = $('#ckHms');
+  if (hmsEl && hmsEl.textContent !== hms) hmsEl.textContent = hms;
+  const dateEl = $('#ckDate');
+  const date = koDateFull(now);
+  if (dateEl && dateEl.textContent !== date) dateEl.textContent = date;
+}
+
+function enterClock() {
+  const mode = S.settings.clock && S.settings.clock.mode === 'digital' ? 'digital' : 'analog';
+  $$('#ckTabs .ck-tab').forEach(b => b.classList.toggle('on', b.dataset.ckmode === mode));
+  $$('.scr-clock .ck-panel').forEach(p => { p.hidden = p.dataset.ckpanel !== mode; });
+  clockFaceInit();
+  paintClock();
+}
+function setClockMode(mode) {
+  if (!['analog', 'digital'].includes(mode)) return;
+  patchSettings(s => { s.clock.mode = mode; }, 'clock-mode');
+  enterClock();
+}
 
 /* ══════════════ 15. 설정 ══════════════ */
 let chalkboard = null, noiseMeter = null, settingsUI = null;
@@ -891,15 +1226,17 @@ const settingsCallbacks = {
     // 저장 뒤 화면 전부 새로 그리기
     breakCacheKey = '';
     S.session.autoPhase = '';
+    applyTheme();
     renderMorning(); renderCleaning(); renderDismissal(); renderSignal(); renderNotice(); renderLunchMenu();
-    if (!pickState.busy) pickState.current = null;
-    pickState.groups = null; pickState.pairs = null;
+    if (!pickState.busy) resetPickEntry();
     updateWeather(false);
     loadMeal(true);
     if (current === 'break') updateBreak(new Date(), true);
-    if (current === 'pick') enterPick();
+    else if (current === 'pick') enterPick(false);
+    else if (current === 'clock') enterClock();
     syncAutoBtn();
     autoTick(new Date(), true);
+    if (current === 'dismissal') renderDismissal();
     toast(bad && bad.length ? `저장했어요 · 시간 확인: ${bad.join(', ')}` : '저장했어요');
   },
   onTvImported: () => { /* [저장] 전에는 반영하지 않는다 */ },
@@ -907,16 +1244,15 @@ const settingsCallbacks = {
 
 /* ══════════════ 16. 이벤트 연결 ══════════════ */
 function bindEvents() {
-  // 도크
+  // 도크 — 🏫 하루 · 🖥 도구 팝업 / 설정 · 자동 · 화면 끄기
   $('#dock').addEventListener('click', e => {
+    const popBtn = e.target.closest('.dbtn[data-pop]');
+    if (popBtn) { togglePop(popBtn.dataset.pop); return; }
     const b = e.target.closest('.dbtn[data-go]');
     if (!b) return;
     const go = b.dataset.go;
     if (go === 'settings') { openSettings(); return; }
-    if (go === 'screens') { toggleScreenPop(); return; }
     if (go === 'auto') { showScreen('auto'); return; }
-    if (go === 'timer') { tstate.tab = 'timer'; showScreen('timer', { manual: true }); return; }
-    if (go === 'stopwatch') { showScreen('stopwatch', { manual: true }); return; }
     if (go === 'class') {
       if (current !== 'class' && current) S.session.lastBright = current;
       showScreen('class', { manual: true });
@@ -925,18 +1261,18 @@ function bindEvents() {
     showScreen(go, { manual: true });
   });
 
-  // 화면 고르기 팝오버
-  const pop = $('#screenPop');
-  pop.addEventListener('click', e => {
-    const b = e.target.closest('button[data-scr]');
-    if (!b) return;
-    pop.hidden = true;
-    showScreen(b.dataset.scr, { manual: true });
+  // 하루 / 도구 팝오버
+  $$('.screenpop').forEach(p => {
+    p.addEventListener('click', e => {
+      const b = e.target.closest('button[data-scr]');
+      if (!b) return;
+      p.hidden = true;
+      showScreen(b.dataset.scr, { manual: true });
+    });
   });
   document.addEventListener('pointerdown', e => {
-    if (pop.hidden) return;
-    if (e.target.closest('#screenPop') || e.target.closest('[data-go="screens"]')) return;
-    pop.hidden = true;
+    if (e.target.closest('.screenpop') || e.target.closest('[data-pop]')) return;
+    hidePops();
   }, true);
 
   // 검은 화면의 '화면 켜기'
@@ -965,8 +1301,32 @@ function bindEvents() {
   $('#clVol').addEventListener('input', e => {
     const v = clamp(Number(e.target.value) || 0, 0, 100);
     patchSettings(s => { s.cleaning.volume = v; }, 'volume');
-    if (music.audio) music.audio.volume = clamp(v / 100, 0, 1);
-    music.melody.setVolume(v / 100);
+    setMusicVolume(v);
+  });
+  $('#clRepMinus').addEventListener('click', () => setRepeat(repeatCount() - 1));
+  $('#clRepPlus').addEventListener('click', () => setRepeat(repeatCount() + 1));
+  // 청소 구역별 담당 — 화면에서 바로 수정·추가·삭제 + ON/OFF
+  $('#clZonesToggle').addEventListener('click', toggleCleaningZones);
+  $('#clEditBtn').addEventListener('click', () => { cleaningEdit = !cleaningEdit; renderCleaningZones(); });
+  $('#clZones').addEventListener('change', onCleaningZoneEdit);
+  $('#clZones').addEventListener('click', e => {
+    const del = e.target.closest('.cl-zdel');
+    if (!del) return;
+    const i = Number(del.dataset.zdel);
+    const zones = cleaningZones().slice();
+    if (i < 0 || i >= zones.length) return;
+    zones.splice(i, 1);
+    commitCleaningZones(zones);
+    renderCleaningZones();
+  });
+  $('#clAddZone').addEventListener('click', () => {
+    const zones = cleaningZones().slice();
+    if (zones.length >= 4) return;
+    zones.push({ name: `구역 ${zones.length + 1}`, names: [] });
+    commitCleaningZones(zones);
+    renderCleaningZones();
+    const inputs = $$('#clZones .cl-zin.zname');
+    if (inputs.length) { const last = inputs[inputs.length - 1]; last.focus(); last.select(); }
   });
 
   // 타이머
@@ -991,6 +1351,7 @@ function bindEvents() {
   $('#tmStart').addEventListener('click', timerMainStart);
   $('#tmPause').addEventListener('click', timerMainPause);
   $('#tmReset').addEventListener('click', timerMainReset);
+  $('#swLap').addEventListener('click', swLap);
 
   // 뽑기
   $('#pkTabs').addEventListener('click', e => {
@@ -998,8 +1359,6 @@ function bindEvents() {
     if (!b) return;
     pickState.tab = b.dataset.pmode;
     paintPick();
-    if (pickState.tab === 'group' && !pickState.groups) makeGroups();
-    if (pickState.tab === 'pair' && !pickState.pairs) makePairs();
   });
   $('#pkAgain').addEventListener('click', () => pickOne(true));
   $('#pkSkip').addEventListener('click', pickSkip);
@@ -1008,17 +1367,18 @@ function bindEvents() {
     const b = e.target.closest('button[data-gc]');
     if (!b) return;
     pickState.groupCount = Number(b.dataset.gc);
-    $$('#pkCounts button').forEach(x => x.classList.toggle('on', x === b));
-    makeGroups();
+    if (pickState.groups) makeGroups(); else paintPick();
   });
   $('#pkGroupGo').addEventListener('click', makeGroups);
   $('#pkPairGo').addEventListener('click', makePairs);
 
   // 집중 신호등
   $$('.scr-signal .bay').forEach(b => b.addEventListener('click', () => setSignal(b.dataset.lv)));
-  $('#sgSel').addEventListener('click', e => {
-    const b = e.target.closest('button[data-lv]');
-    if (b) setSignal(b.dataset.lv);
+
+  // 시계 도구 — 아날로그 / 디지털
+  $('#ckTabs').addEventListener('click', e => {
+    const b = e.target.closest('.ck-tab');
+    if (b) setClockMode(b.dataset.ckmode);
   });
 
   // 공지
@@ -1039,6 +1399,8 @@ function bindEvents() {
 function init() {
   loadSettings();
   document.title = '교실 화면';
+  applyTheme();
+  initMusic();
   chalkboard = new Chalkboard({ onClose: () => { showScreen(S.session.chalkReturn || 'morning'); } });
   noiseMeter = new NoiseMeter({
     mode: S.settings.noise.mode, sens: S.settings.noise.sens,
@@ -1054,6 +1416,7 @@ function init() {
   renderMorning();
   renderCleaning();
   renderNotice();
+  paintGlobalDate();
   setTimerTotal(180);           // 3분 (기본)
   const t0 = phaseAt(new Date());
   if (t0 && S.settings.autoSwitch) {
@@ -1068,6 +1431,7 @@ function init() {
   updateWeather(false);
   loadMeal(mealCacheGet(isoDate(), `${S.settings.meal.officeCode || '-'}:${S.settings.meal.schoolCode || '-'}:${isoDate()}`) ? false : false);
   paintWeatherEls(weatherState());
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (current === 'dismissal') fitDismissalNames(); });
 
   // 주기 작업
   setInterval(() => { autoTick(new Date()); }, 1000);
@@ -1081,14 +1445,14 @@ function init() {
     if (tstate.running) timerTick();
     if (sw.running && current === 'timer') paintStopwatch();
     if (lstate.running && current === 'lunch') lunchTick();
+    if (current === 'clock') paintClock();
     if (t - lastSlow > 200) {
       lastSlow = t;
       const now = new Date();
       const hm = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+      paintGlobalDate(now);
       if (current === 'morning') {
         if ($('#morClock').textContent !== hm) $('#morClock').textContent = hm;
-        const dk = koDateFull(now);
-        if ($('#morDate').textContent !== dk) $('#morDate').textContent = dk;
         const pl = phaseLabelAt(now);
         if ($('#morPhase').textContent !== pl) $('#morPhase').textContent = pl;
       } else if (current === 'break') {
@@ -1103,7 +1467,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=100').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=110').catch(() => {});
     });
   }
 }
@@ -1120,11 +1484,17 @@ window.CTV = {
   timer: {
     set: setTimerTotal, start: timerStart, pause: timerPause, reset: timerReset,
     tab: setTimerTab, state: () => ({ ...tstate }),
-    sw: { start: swStart, pause: swPause, reset: swReset, state: () => ({ ...sw, ms: swElapsed() }) },
+    sw: { start: swStart, pause: swPause, reset: swReset, lap: swLap, state: () => ({ ...sw, ms: swElapsed(), laps: sw.laps.slice() }) },
   },
   lunch: { toggle: lunchToggle, adjust: lunchAdjust, reset: lunchReset, state: () => ({ ...lstate }) },
   pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded },
   signal: { set: setSignal },
+  cleaning: {
+    state: () => ({ playing: music.playing, name: music.name, rounds: music.rounds, finished: music.finished, broken: music.broken, usingFile: music.usingFile, repeats: repeatCount(), edit: cleaningEdit, showZones: S.settings.cleaning.showZones !== false }),
+    audio: () => music.audio, play: cleaningPlay, pause: cleaningPause, repeat: setRepeat,
+  },
+  clock: { mode: () => S.settings.clock.mode, setMode: setClockMode },
+  theme: { season: () => document.body.dataset.season || '', apply: applyTheme },
   chalkboard: () => chalkboard,
   noise: () => noiseMeter,
   settingsUI: () => settingsUI,
