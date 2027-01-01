@@ -3,7 +3,7 @@
    집중 신호등 · 소음 측정 · 칠판 판서 · 한 줄 공지 · 도구 시계 · 설정 */
 import { $, $$, esc, clamp, pad2, hhmmToMin, minToHHMM, secToMS, csToStop, dayKeyOf, isoDate, koDateFull, highlightBrackets, shuffle, randInt, linesOf, fmtHM, fmtHMS } from './util.js';
 import { S, loadSettings, saveSettings, applySettings, patchSettings, onChange, mealCacheGet, mealOverrideGet, mealOverrideSet } from './store.js';
-import { APP_VERSION, PHASES, PHASE_NAME, ZONE_SLOTS, defaultSettings, DAYS, SEASONS, SEASON_LABEL, seasonOfMonth } from './defaults.js';
+import { APP_VERSION, PHASES, PHASE_NAME, ZONE_SLOTS, defaultSettings, DAYS, SEASONS, SEASON_LABEL, seasonOfMonth, lastPeriodIndexOf, dismissalOfDay } from './defaults.js';
 import { refreshWeather, paintWeather, weatherState, onWeather } from './weather.js';
 import { getTodayMeal } from './meal.js';
 import { unlockAudio, chime, BuiltinMelody, tickSound, signalSound, focusBell } from './audio.js';
@@ -29,13 +29,13 @@ const ZONE_COLORS = ['#2FBF97', '#51B2EC', '#F2A93B', '#EE7E9E'];
 const CHECK_COLORS = ['#35C39B', '#54B4EE', '#F07FA0'];
 const GROUP_COLORS = ['#FF8FA9', '#54B4EE', '#35C39B', '#F2A93B', '#9B7BFF', '#EE7E9E'];
 const DISH_PLATES = ['#C99655', '#7FC46C', '#F0764A', '#E3BE6C', '#E8665A', '#FF9F1C', '#8B9DE8'];
-const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'dismissal', 'signal', 'noise', 'scoreboard', 'writing', 'notice', 'chalk', 'clock'];
+const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'dismissal', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock'];
 const SCREEN_EL = {
   morning: 'scr-morning', break: 'scr-break', lunch: 'scr-lunch', 'class': 'scr-class', cleaning: 'scr-cleaning',
-  timer: 'scr-timer', pick: 'scr-pick', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', scoreboard: 'scr-scoreboard', writing: 'scr-writing', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock',
+  timer: 'scr-timer', pick: 'scr-pick', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', scoreboard: 'scr-scoreboard', checklist: 'scr-checklist', writing: 'scr-writing', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock',
 };
 const DAY_SCREENS = ['morning', 'break', 'lunch', 'cleaning', 'dismissal'];
-const TOOL_SCREENS = ['timer', 'pick', 'signal', 'noise', 'scoreboard', 'writing', 'notice', 'chalk', 'clock'];
+const TOOL_SCREENS = ['timer', 'pick', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock'];
 
 let current = 'morning';       // 지금 활성 화면 id (timer / stopwatch 모두 'timer')
 let meal = { dishes: [], source: 'none' };
@@ -95,6 +95,7 @@ function setActiveScreen(id) {
   $('#dockTool')?.classList.toggle('active', sec === 'tool');
   hidePops();
   document.documentElement.style.background = '';
+  renderCheckReminders();
 }
 
 function showScreen(id, opts = {}) {
@@ -136,6 +137,7 @@ function showScreen(id, opts = {}) {
   else if (id === 'signal') renderSignal();
   else if (id === 'noise') { if (noiseMeter) noiseMeter.open(); }
   else if (id === 'scoreboard') { if (scoreboard) scoreboard.enter(); }
+  else if (id === 'checklist') { renderChecklist(); }
   else if (id === 'writing') { if (writingPad) writingPad.enter(); }
   else if (id === 'notice') renderNotice();
   else if (id === 'clock') enterClock();
@@ -162,11 +164,13 @@ function buildWindows(settings, date) {
   if (!dayKey) return wins;                                // 주말은 자동 전환 없음
   const addM = (key, screen, ma, mb) => { if (isFinite(ma) && isFinite(mb) && mb > ma) wins.push({ key, screen, start: ma, end: mb, pr: pr(key) }); };
   const dayStart = hhmmToMin(s.dayStart);
+  /* v1.7 — 그 요일 시간표의 마지막 비어 있지 않은 교시까지만 수업 (뒤 빈 교시는 종업) */
+  const lastIdx = Math.min(lastPeriodIndexOf(s, dayKey), s.periods.length - 1);
   const p = s.periods.map(x => ({ s: hhmmToMin(x.start), e: hhmmToMin(x.end) }));
   addM('morning', 'morning', dayStart, p[0].s);
-  p.forEach((x, i) => addM('class', 'class', x.s, x.e));
+  p.forEach((x, i) => { if (i <= lastIdx) addM('class', 'class', x.s, x.e); });
   const lunchS = hhmmToMin(s.lunch.start), lunchE = hhmmToMin(s.lunch.end);
-  for (let i = 0; i < p.length - 1; i++) {
+  for (let i = 0; i < lastIdx && i < p.length - 1; i++) {
     const a = p[i].e, b = p[i + 1].s;
     if (!isFinite(a) || !isFinite(b) || b <= a) continue;
     if (isFinite(lunchS) && isFinite(lunchE) && lunchS < b && lunchE > a) continue;   // 점심과 겹치면 쉬는 시간 아님
@@ -174,7 +178,9 @@ function buildWindows(settings, date) {
   }
   addM('lunch', 'lunch', lunchS, lunchE);
   addM('cleaning', 'cleaning', hhmmToMin(s.cleaning.start), hhmmToMin(s.cleaning.end));
-  addM('dismissal', 'dismissal', hhmmToMin(s.dismissal.start), hhmmToMin(s.dismissal.end));
+  /* v1.7 — 요일별 하교 시간 */
+  const dd = dismissalOfDay(s, dayKey);
+  addM('dismissal', 'dismissal', hhmmToMin(dd.start), hhmmToMin(dd.end));
   return wins;
 }
 
@@ -200,14 +206,16 @@ function phaseLabelAt(date) {
   const dayKey = dayKeyOf(date);
   if (!dayKey) return '주말';
   const t = date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
+  const lastIdx = Math.min(lastPeriodIndexOf(s, dayKey), s.periods.length - 1);
   const p = s.periods.map(x => ({ s: hhmmToMin(x.start), e: hhmmToMin(x.end) }));
   if (t < p[0].s) return '1교시 전';
-  for (let i = 0; i < p.length; i++) if (t >= p[i].s && t < p[i].e) return `${i + 1}교시`;
+  for (let i = 0; i <= lastIdx; i++) if (t >= p[i].s && t < p[i].e) return `${i + 1}교시`;
   const ls = hhmmToMin(s.lunch.start), le = hhmmToMin(s.lunch.end);
   if (t >= ls && t < le) return '점심 시간';
   const cs = hhmmToMin(s.cleaning.start), ce = hhmmToMin(s.cleaning.end);
   if (isFinite(cs) && isFinite(ce) && t >= cs && t < ce) return '청소 시간';
-  const ds = hhmmToMin(s.dismissal.start), de = hhmmToMin(s.dismissal.end);
+  const dd = dismissalOfDay(s, dayKey);
+  const ds = hhmmToMin(dd.start), de = hhmmToMin(dd.end);
   if (t >= ds && t < de) return '하교 시간';
   if (t >= de) return '1교시 전';
   return '쉬는 시간';
@@ -249,8 +257,9 @@ function classPeriodAt(now) {
   const dayKey = dayKeyOf(now);
   if (!dayKey) return -1;
   const t = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  const lastIdx = Math.min(lastPeriodIndexOf(s, dayKey), s.periods.length - 1);
   const p = s.periods.map(x => ({ s: hhmmToMin(x.start), e: hhmmToMin(x.end) }));
-  for (let i = 0; i < p.length; i++) {
+  for (let i = 0; i <= lastIdx; i++) {
     if (isFinite(p[i].s) && isFinite(p[i].e) && t >= p[i].s && t < p[i].e) return i;
   }
   return -1;
@@ -333,10 +342,11 @@ function renderMorning(now = new Date()) {
 /* ══════════════ 6. 쉬는 시간 ══════════════ */
 function breakWindowsOfDay(dayKey) {
   const s = S.settings.schedule;
+  const lastIdx = Math.min(lastPeriodIndexOf(s, dayKey), s.periods.length - 1);
   const p = s.periods.map(x => ({ s: hhmmToMin(x.start), e: hhmmToMin(x.end) }));
   const lunchS = hhmmToMin(s.lunch.start), lunchE = hhmmToMin(s.lunch.end);
   const out = [];
-  for (let i = 0; i < p.length - 1; i++) {
+  for (let i = 0; i < lastIdx && i < p.length - 1; i++) {
     const a = p[i].e, b = p[i + 1].s;
     if (!isFinite(a) || !isFinite(b) || b <= a) continue;
     if (isFinite(lunchS) && isFinite(lunchE) && lunchS < b && lunchE > a) continue;
@@ -379,6 +389,7 @@ function updateBreak(now, force = false) {
     scr.classList.toggle('br-special', special);
     scr.classList.toggle('br-milk', !!milk);
   }
+  if (current === 'break') renderCheckReminders();
   if (alarm) {
     const key = `${isoDate(now)}|${dayKey}|${nextIdx}`;
     if (lastAlarmKey !== key) {
@@ -645,6 +656,7 @@ function renderLunchClean() {
   const scr = $('#scr-lunch');
   if (!scr) return;
   scr.classList.toggle('clean-on', !!clean.on);
+  renderCheckReminders();
   const box = $('#luClean');
   if (box) box.hidden = !clean.on;
   const tg = $('#luCleanToggle');
@@ -1225,16 +1237,32 @@ function dealToSmallest(groups, list) {
 }
 
 function paintGroupPlaceholder() {
-  const n = clamp(pickState.groupCount, 2, 6);
+  const n = clamp(pickState.groupCount, 2, 8);
   const { cols, rows } = groupLayout(n);
   const grid = $('#pkGroups');
   grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
   grid.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
+  grid.dataset.cols = String(cols);
+  grid.dataset.rows = String(rows);
   grid.innerHTML = Array.from({ length: n }, (_, i) => `
     <div class="pkg-card placeholder">
       <div class="pkg-head" style="background:${GROUP_COLORS[i % GROUP_COLORS.length]}">모둠 ${i + 1}</div>
       <div class="pkg-names pkg-q"><span>?</span></div>
     </div>`).join('');
+}
+
+/** 모둠 카드 이름이 넘치면 카드 안에 들어오게 글씨를 줄인다 */
+function fitGroupNames() {
+  const scr = $('#scr-pick');
+  if (!scr || !scr.classList.contains('active')) return;
+  scr.querySelectorAll('#pkGroups .pkg-names').forEach(el => {
+    let fs = parseFloat(el.style.fontSize) || 40;
+    let guard = 0;
+    while (el.scrollHeight > el.clientHeight + 1 && fs > 16 && guard++ < 30) {
+      fs -= 1;
+      el.style.fontSize = fs + 'px';
+    }
+  });
 }
 
 /** 같은 성별 모둠 — 남자 모둠·여자 모둠 수를 골라 모둠 크기가 가장 고르게 (가능하면 n모둠을 모두 씀) */
@@ -1255,7 +1283,7 @@ function planSameGender(n, mc, fc) {
 }
 function makeGroups() {
   const all = S.settings.students || [];
-  const n = clamp(pickState.groupCount, 2, 6);
+  const n = clamp(pickState.groupCount, 2, 8);
   const groups = Array.from({ length: n }, () => []);
   const mode = genderMode();
   const hasGender = all.some(s => genderOf(s));
@@ -1287,15 +1315,19 @@ function renderGroups() {
   const n = groups.length;
   const { cols, rows } = groupLayout(n);
   const maxN = Math.max(...groups.map(g => g.length), 1);
-  const fs = maxN <= 3 ? 54 : maxN <= 4 ? 50 : maxN <= 5 ? 46 : maxN <= 6 ? 42 : maxN <= 7 ? 38 : maxN <= 9 ? 33 : 28;
+  const baseFs = maxN <= 3 ? 54 : maxN <= 4 ? 50 : maxN <= 5 ? 46 : maxN <= 6 ? 42 : maxN <= 7 ? 38 : maxN <= 9 ? 33 : 28;
+  const fs = rows >= 3 ? Math.min(baseFs, maxN <= 3 ? 40 : maxN <= 4 ? 36 : 32) : (rows === 2 ? Math.min(baseFs, 48) : baseFs);
   const grid = $('#pkGroups');
   grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
   grid.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
+  grid.dataset.cols = String(cols);
+  grid.dataset.rows = String(rows);
   grid.innerHTML = groups.map((g, i) => `
     <div class="pkg-card">
       <div class="pkg-head" style="background:${GROUP_COLORS[i % GROUP_COLORS.length]}">모둠 ${i + 1}</div>
       <div class="pkg-names" style="font-size:${fs}px">${g.map(s => `<span>${esc(s.name)}</span>`).join('')}</div>
     </div>`).join('');
+  fitGroupNames();
 }
 
 function oddPairMode() { return Number(S.settings.pick && S.settings.pick.odd) === 3 ? 3 : 1; }
@@ -1649,6 +1681,260 @@ function setClockMode(mode) {
   enterClock();
 }
 
+/* ══════════════ 14-d. ✅ 체크 (제목 · 기한 · 학생 원터치 체크리스트) ══════════════ */
+const CHECKLIST_KEY = 'class-tv:checklist';
+let checklist = { activeId: '', filter: 'all', items: [] };
+
+function newCheckItem(title = '') {
+  return { id: 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), title, due: '', done: [], createdAt: Date.now() };
+}
+function validDueStr(v) {
+  const s = String(v == null ? '' : v).trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+function fmtDueKo(due) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(due || ''));
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (isNaN(d.getTime())) return '';
+  return `~ ${d.getMonth() + 1}/${d.getDate()}(${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]})`;
+}
+function loadChecklist() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(CHECKLIST_KEY) || 'null'); } catch (e) { o = null; }
+  const items = [];
+  if (o && Array.isArray(o.items)) {
+    o.items.forEach((it, i) => {
+      if (!it || typeof it !== 'object') return;
+      items.push({
+        id: String(it.id || ('c' + i + Date.now().toString(36))),
+        title: String(it.title == null ? '' : it.title).slice(0, 40),
+        due: validDueStr(it.due),
+        done: Array.isArray(it.done) ? Array.from(new Set(it.done.map(Number).filter(n => Number.isFinite(n)))) : [],
+        createdAt: Number(it.createdAt) || 0,
+      });
+    });
+  }
+  if (!items.length) items.push(newCheckItem(''));
+  const ids = new Set(items.map(it => it.id));
+  checklist = {
+    activeId: o && ids.has(o.activeId) ? o.activeId : items[0].id,
+    filter: o && ['all', 'todo', 'done'].includes(o.filter) ? o.filter : 'all',
+    items,
+  };
+  return checklist;
+}
+function saveChecklist() {
+  try { localStorage.setItem(CHECKLIST_KEY, JSON.stringify(checklist)); } catch (e) { /* 무시 */ }
+}
+function activeCheckItem() {
+  if (!checklist.items.length) checklist.items.push(newCheckItem(''));
+  let it = checklist.items.find(x => x.id === checklist.activeId);
+  if (!it) { it = checklist.items[0]; checklist.activeId = it.id; }
+  return it;
+}
+function updateCheckTabs() {
+  const it = activeCheckItem();
+  const cur = document.querySelector('#cklTabs .ckl-tab.on .ckl-tabmain');
+  if (cur) cur.textContent = it.title.trim() || '새 체크';
+}
+function updateCheckDueText() {
+  const it = activeCheckItem();
+  const el = $('#cklDueText');
+  if (el) el.textContent = fmtDueKo(it.due) || '기한 없음';
+}
+
+/** 보여 줄 학생 목록(필터 적용) */
+function checklistStudents() {
+  const it = activeCheckItem();
+  const st = (S.settings.students || []).slice();
+  const doneSet = new Set(it.done);
+  if (checklist.filter === 'todo') return st.filter(s => !doneSet.has(s.no));
+  if (checklist.filter === 'done') return st.filter(s => doneSet.has(s.no));
+  return st;
+}
+function checkColsFor(n) {
+  if (n <= 20) return 5;
+  if (n <= 30) return 6;
+  if (n <= 42) return 7;
+  if (n <= 56) return 8;
+  return 10;
+}
+function renderChecklist() {
+  const scr = $('#scr-checklist');
+  if (!scr) return;
+  const it = activeCheckItem();
+  const all = S.settings.students || [];
+  const doneSet = new Set(it.done);
+  const doneCount = all.filter(s => doneSet.has(s.no)).length;
+  // 탭
+  const tabs = $('#cklTabs');
+  if (tabs) {
+    tabs.innerHTML = checklist.items.map(x => `
+      <div class="ckl-tab${x.id === it.id ? ' on' : ''}" data-cid="${esc(x.id)}">
+        <button class="ckl-tabmain" data-cid-open="${esc(x.id)}">${esc(x.title.trim() || '새 체크')}</button>
+        <button class="ckl-tabdel" data-cid-del="${esc(x.id)}" title="이 체크 삭제" aria-label="이 체크 삭제">✕</button>
+      </div>`).join('') + '<button class="ckl-add" id="cklAdd">＋ 새 체크</button>';
+  }
+  const ti = $('#cklTitle');
+  if (ti && ti.value !== it.title) ti.value = it.title;
+  const du = $('#cklDue');
+  if (du && du.value !== it.due) du.value = it.due;
+  updateCheckDueText();
+  const cnt = $('#cklCount');
+  if (cnt) cnt.textContent = `${doneCount} / ${all.length}명`;
+  $$('#cklFilters .ckl-fbtn').forEach(b => b.classList.toggle('on', b.dataset.cklfilter === checklist.filter));
+  const clearBtn = $('#cklClear');
+  if (clearBtn) clearBtn.disabled = doneCount === 0;
+  const clearDoneBtn = $('#cklClearDone');
+  if (clearDoneBtn) clearDoneBtn.disabled = checklistCompletedCount() === 0;
+  // 학생 그리드
+  const grid = $('#cklGrid');
+  if (!grid) return;
+  const list = checklistStudents();
+  const total = Math.max(all.length, 1);
+  const cols = checkColsFor(total);
+  const rows = Math.max(1, Math.ceil(list.length / cols));
+  const gap = 12;
+  const GW = 1512, GH = 530;
+  const cw = (GW - gap * (cols - 1)) / cols;
+  const chh = (GH - gap * (rows - 1)) / rows;
+  const maxLen = Math.max(2, ...list.map(s => Array.from(String(s.name)).length));
+  const fs = Math.round(clamp(Math.min(chh * 0.42, (cw - 8) / (3.05 + maxLen * 1.03)), 16, 46) * 10) / 10;
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
+  grid.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
+  grid.style.gap = gap + 'px';
+  grid.style.setProperty('--ckl-fs', fs + 'px');
+  grid.dataset.cols = String(cols);
+  grid.dataset.rows = String(rows);
+  if (!all.length) { grid.innerHTML = '<div class="ckl-empty">학생 목록이 비어 있어요 — 설정 → 학생 · 하교에서 이름을 넣어 주세요</div>'; return; }
+  if (!list.length) {
+    const msg = checklist.filter === 'done' ? '아직 체크한 친구가 없어요' : '모두 체크했어요! 🎉';
+    grid.innerHTML = `<div class="ckl-empty">${msg}</div>`;
+    return;
+  }
+  grid.innerHTML = list.map(s => {
+    const done = doneSet.has(s.no);
+    return `<button class="ckl-card${done ? ' done' : ''}" data-cklno="${s.no}" aria-pressed="${done ? 'true' : 'false'}">
+      <span class="ckl-no">${s.no}</span><span class="ckl-nm">${esc(s.name)}</span><span class="ckl-mark" aria-hidden="true"><span class="ckl-emoji">✅</span></span>
+    </button>`;
+  }).join('');
+}
+function toggleCheck(no) {
+  const it = activeCheckItem();
+  const i = it.done.indexOf(no);
+  if (i >= 0) it.done.splice(i, 1); else it.done.push(no);
+  saveChecklist();
+  renderChecklist();
+}
+function clearCheckDone() {
+  const it = activeCheckItem();
+  it.done = [];
+  saveChecklist();
+  renderChecklist();
+}
+function selectCheck(id) {
+  if (!checklist.items.some(x => x.id === id)) return;
+  checklist.activeId = id;
+  saveChecklist();
+  renderChecklist();
+}
+function addCheck() {
+  const it = newCheckItem('');
+  checklist.items.push(it);
+  checklist.activeId = it.id;
+  checklist.filter = 'all';
+  saveChecklist();
+  renderChecklist();
+  const ti = $('#cklTitle');
+  if (ti) { ti.focus(); ti.select(); }
+}
+function removeCheck(id) {
+  const i = checklist.items.findIndex(x => x.id === id);
+  if (i < 0) return;
+  checklist.items.splice(i, 1);
+  if (!checklist.items.length) checklist.items.push(newCheckItem(''));
+  if (!checklist.items.some(x => x.id === checklist.activeId)) checklist.activeId = checklist.items[Math.max(0, Math.min(i, checklist.items.length - 1))].id;
+  saveChecklist();
+  renderChecklist();
+}
+function setCheckFilter(f) {
+  if (!['all', 'todo', 'done'].includes(f)) return;
+  checklist.filter = f;
+  saveChecklist();
+  renderChecklist();
+}
+/** 모든 학생이 체크 완료한 체크리스트 항목 수 */
+function isCheckItemComplete(it) {
+  const all = S.settings.students || [];
+  if (!all.length) return false;
+  const set = new Set(it.done);
+  return all.every(s => set.has(s.no));
+}
+function checklistCompletedCount() {
+  return checklist.items.filter(isCheckItemComplete).length;
+}
+/** 완료 항목 지우기 — 모든 학생이 체크한 항목만 한꺼번에 삭제, 미체크가 남은 항목은 유지 */
+function clearCompletedChecks() {
+  const before = checklist.items.length;
+  const remain = checklist.items.filter(it => !isCheckItemComplete(it));
+  if (remain.length === before) return false;      // 완료 항목 없음 → 조용히 그대로
+  checklist.items = remain.length ? remain : [newCheckItem('')];
+  if (!checklist.items.some(x => x.id === checklist.activeId)) checklist.activeId = checklist.items[0].id;
+  saveChecklist();
+  renderChecklist();
+  return true;
+}
+
+/* ───────── 하루 4화면(아침·쉬는 시간·점심·하교) 미완료 체크 알림 ───────── */
+let lastRemKey = '';
+function fmtDueShort(due) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(due || ''));
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (isNaN(d.getTime())) return '';
+  return `${d.getMonth() + 1}/${d.getDate()}(${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]})`;
+}
+function remNamesText(names) {
+  if (names.length <= 3) return names.join(', ');
+  return `${names.slice(0, 3).join(', ')} 외 ${names.length - 3}명`;
+}
+/** 기한이 있고 미체크 학생이 남은 체크리스트 항목 (기한 오름차순) */
+function pendingCheckItems() {
+  const all = S.settings.students || [];
+  const out = [];
+  if (!all.length) return out;
+  checklist.items.forEach(it => {
+    if (!it.due) return;
+    const doneSet = new Set(it.done);
+    const un = all.filter(s => !doneSet.has(s.no));
+    if (!un.length) return;
+    out.push({ id: it.id, title: it.title.trim() || '새 체크', due: it.due, names: un.map(s => s.name) });
+  });
+  out.sort((a, b) => a.due.localeCompare(b.due));
+  return out;
+}
+function renderCheckReminders(force = false) {
+  const el = $('#cklRem');
+  if (!el) return;
+  const scr = document.body.dataset.screen || '';
+  const showOn = ['morning', 'break', 'lunch', 'dismissal'].includes(scr);
+  const pending = showOn ? pendingCheckItems() : [];
+  const cleanOn = scr === 'lunch' && !!$('#scr-lunch') && $('#scr-lunch').classList.contains('clean-on');
+  const milkNow = scr === 'break' && !!$('#scr-break') && $('#scr-break').classList.contains('br-milk');
+  const maxItems = (scr === 'dismissal' || milkNow) ? 1 : 2;
+  const key = [scr, cleanOn ? 'c' : '-', milkNow ? 'm' : '-', pending.map(p => `${p.id}\u0001${p.title}\u0001${p.due}\u0001${p.names.join(',')}`).join('\u0002')].join('|');
+  if (!force && key === lastRemKey) return;
+  lastRemKey = key;
+  if (!showOn || !pending.length) { el.hidden = true; el.innerHTML = ''; el.dataset.mode = ''; return; }
+  const shown = pending.slice(0, maxItems);
+  const rest = pending.length - shown.length;
+  el.hidden = false;
+  el.dataset.mode = scr + (cleanOn ? '-clean' : '') + (milkNow ? '-milk' : '');
+  el.innerHTML = shown.map(p => `<div class="ckl-rem-item" data-cid="${esc(p.id)}"><span class="em">✅</span><b class="t">${esc(p.title)}</b><span class="d">~${esc(fmtDueShort(p.due))}</span><span class="sep">·</span><span class="n">${esc(remNamesText(p.names))}</span></div>`).join('')
+    + (rest > 0 ? `<span class="ckl-rem-more">+${rest}건</span>` : '');
+}
+
 /* ══════════════ 15. 설정 ══════════════ */
 let chalkboard = null, noiseMeter = null, settingsUI = null, scoreboard = null, writingPad = null;
 
@@ -1670,9 +1956,11 @@ const settingsCallbacks = {
     if (!pickState.busy) resetPickEntry();
     updateWeather(false);
     loadMeal(true);
+    renderCheckReminders(true);
     if (current === 'break') updateBreak(new Date(), true);
     else if (current === 'pick') enterPick(false);
     else if (current === 'clock') enterClock();
+    else if (current === 'checklist') renderChecklist();
     syncAutoBtn();
     autoTick(new Date(), true);
     if (current === 'dismissal') renderDismissal();
@@ -1861,6 +2149,43 @@ function bindEvents() {
   // 공지
   $('#noEdit').addEventListener('click', startNoticeEdit);
 
+  // ✅ 체크 — 탭 추가/삭제/전환 · 제목/기한 입력 · 필터 · 학생 콕 체크 · 모두 해제
+  const cklScr = $('#scr-checklist');
+  if (cklScr) {
+    cklScr.addEventListener('click', e => {
+      const del = e.target.closest('[data-cid-del]');
+      if (del) { e.stopPropagation(); removeCheck(del.dataset.cidDel); return; }
+      const open = e.target.closest('[data-cid-open]');
+      if (open) { selectCheck(open.dataset.cidOpen); return; }
+      if (e.target.closest('#cklAdd')) { addCheck(); return; }
+      const f = e.target.closest('[data-cklfilter]');
+      if (f) { setCheckFilter(f.dataset.cklfilter); return; }
+      if (e.target.closest('#cklClear')) { clearCheckDone(); return; }
+      if (e.target.closest('#cklClearDone')) { clearCompletedChecks(); return; }
+      const card = e.target.closest('[data-cklno]');
+      if (card) { toggleCheck(Number(card.dataset.cklno)); return; }
+    });
+    const onCklField = e => {
+      const it = activeCheckItem();
+      if (e.target.id === 'cklTitle') { it.title = String(e.target.value || '').slice(0, 40); saveChecklist(); updateCheckTabs(); }
+      else if (e.target.id === 'cklDue') { it.due = validDueStr(e.target.value); saveChecklist(); updateCheckDueText(); }
+    };
+    cklScr.addEventListener('input', onCklField);
+    cklScr.addEventListener('change', onCklField);
+  }
+
+  // 하루 4화면 미완료 체크 알림 — 누르면 체크 화면으로 이동(누른 항목을 바로 연다)
+  const rem = $('#cklRem');
+  if (rem) {
+    const openRem = e => {
+      const it = e.target && e.target.closest ? e.target.closest('.ckl-rem-item') : null;
+      if (it && it.dataset.cid) selectCheck(it.dataset.cid);
+      showScreen('checklist', { manual: true });
+    };
+    rem.addEventListener('click', openRem);
+    rem.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRem(e); } });
+  }
+
   // 첫 상호작용에서 오디오 잠금 해제
   const unlock = () => unlockAudio();
   window.addEventListener('pointerdown', unlock, { capture: true });
@@ -1887,6 +2212,7 @@ function init() {
   scoreboard = new Scoreboard();
   writingPad = new WritingPad();
   loadClean();
+  loadChecklist();
   settingsUI = new SettingsUI(settingsCallbacks);
 
   bindEvents();
@@ -1960,7 +2286,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=160').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=170').catch(() => {});
     });
   }
 }
@@ -2002,13 +2328,29 @@ window.CTV = {
     select: (i) => writingPad && writingPad.selectCell(i),
     undo: () => writingPad && writingPad.undo(),
     clearLines: () => writingPad && writingPad.clearLines(),
+    clearShapes: () => writingPad && writingPad.clearShapes(),
     pad: () => writingPad,
+  },
+  checklist: {
+    state: () => JSON.parse(JSON.stringify(checklist)),
+    active: () => activeCheckItem(),
+    render: renderChecklist,
+    toggle: toggleCheck, clearDone: clearCheckDone, filter: setCheckFilter,
+    add: addCheck, remove: removeCheck, select: selectCheck,
+    clearCompleted: clearCompletedChecks, completedCount: checklistCompletedCount,
+    pending: pendingCheckItems, reminders: renderCheckReminders,
+    setTitle: (t) => { const it = activeCheckItem(); it.title = String(t || '').slice(0, 40); saveChecklist(); renderChecklist(); },
+    setDue: (d) => { const it = activeCheckItem(); it.due = validDueStr(d); saveChecklist(); renderChecklist(); },
+    fmtDue: fmtDueKo,
   },
   signal: { set: setSignal },
   morning: { render: renderMorning, tasksAt: (d) => morningTasks(d ? new Date(d) : new Date()), classPeriodAt: (d) => classPeriodAt(d ? new Date(d) : new Date()), alarmAt: (d) => morningMoveAlarm(d ? new Date(d) : new Date()) },
   tomorrow: (d) => tomorrowInfo(d ? new Date(d) : new Date()),
   timeFormat: timeFmt,
   specialRoomAt,
+  lastPeriodIndex: (d) => { const dt = d ? new Date(d) : new Date(); const k = dayKeyOf(dt); return k ? lastPeriodIndexOf(S.settings.schedule, k) : -1; },
+  dismissalOfDay: (d) => { const dt = d ? new Date(d) : new Date(); const k = dayKeyOf(dt); return k ? dismissalOfDay(S.settings.schedule, k) : null; },
+  phaseLabelAt: (d) => phaseLabelAt(d ? new Date(d) : new Date()),
   audio: { tick: tickSound, signal: signalSound, focus: focusBell },
   cleaning: {
     state: () => ({ playing: music.playing, name: music.name, rounds: music.rounds, finished: music.finished, broken: music.broken, usingFile: music.usingFile, repeats: repeatCount(), edit: cleaningEdit, showZones: S.settings.cleaning.showZones !== false }),

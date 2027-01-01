@@ -3,7 +3,9 @@
    v1.5: 글씨 칸 글꼴 = 강원교육모두체 Bold(CDN @font-face, 파일 번들 없음) · 칸 높이에 맞춰 글씨 크기 자동(약 88% 채움)
          · 가로칸 수 −/＋(1~14, localStorage) · 글자 모양 점선 색 팔레트(기본 빨강)
    v1.6: 칸은 언제나 1:1 정사각형 — 1~4칸은 1줄 고정·네 값 모두 같은 최대 크기, 5~14칸은 줄 수 자동(가용 영역 가운데 정렬)
-         · 글씨·열십자 점선·모양선(굵기·점선 간격)이 칸 크기에 비례해 확대·축소 */
+         · 글씨·열십자 점선·모양선(굵기·점선 간격)이 칸 크기에 비례해 확대·축소
+   v1.7: 문장부호 위치 정렬(. , 좌하단 · ? ! 정중앙) · 직선 따옴표(' ") 자동 여닫음 + 정식 둥근 따옴표(‘ ’ “ ”) 굵은 투명 SVG
+         · 모양 지우기 버튼 · 흰 공책 테두리가 격자에 딱 맞고 가운데 정렬 · 캔버스를 격자 크기에 맞춰 동기화 */
 import { $, $$, clamp } from './util.js';
 
 export const WR_COLS = 10;                    // 기본 가로칸
@@ -24,6 +26,32 @@ export const WR_SHAPE_ALIAS = { tilted: 'arrow', triTilt: 'arrow', tri: 'mountai
    → 글씨 크기 = 칸 높이 × 0.994 (칸 높이 112px → 약 111px). 칸이 좁아지면(가로칸 ↑) 글자 폭에 맞춰 조금 줄인다. */
 const FONT_H = 0.994, FONT_W = 1.17;
 const STORE_KEY = 'class-tv:writing';
+/* 문장부호 기준 위치 — 칸 안에서 잉크 중심이 놓일 곳(0~1). . , 는 좌하단, ? ! 는 정중앙 */
+const PUNCT_POS = { dot: [0.27, 0.77], comma: [0.27, 0.795], qmark: [0.50, 0.50], excl: [0.50, 0.50] };
+const PUNCT_CHAR = { dot: '.', comma: ',', qmark: '?', excl: '!' };
+
+/* 정식 둥근 따옴표(‘ ’ “ ”) — 강원교육모두체 Bold 와 어울리는 통통하고 둥근 6·9 모양.
+   투명 배경(배경 칠하기 없음) 위에 글자 색(currentColor)과 같은 굵기로 그려 열십자 점선을 가리지 않는다.
+   · 여는 따옴표(‘ “): 칸의 우상단 사분면 · 닫는 따옴표(’ ”): 칸의 좌상단 사분면
+   · 6 모양 = 둥근 점 머리(원) + 둥글게 굽은 꼬리(round cap), 9 모양 = 180° 뒤집은 같은 모양 */
+const QUOTE_MARK = '<circle cx="7.6" cy="20.8" r="5.9" fill="currentColor"/>'
+  + '<path d="M20 3.8 C13.6 7.8 9.4 12.6 8.2 19.4" fill="none" stroke="currentColor" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>';
+function quoteMarkSvg(x, y, flip) {
+  const inner = `<g transform="translate(${x},${y})${flip ? ' rotate(180 10.65 13.45)' : ''}">${QUOTE_MARK}</g>`;
+  return inner;
+}
+export function writingQuoteSvg(ch) {
+  const opening = ch === '‘' || ch === '“';
+  const single = ch === '‘' || ch === '’';
+  const y = 10;
+  let marks = '';
+  if (opening) {
+    marks = single ? quoteMarkSvg(73.5, y, false) : (quoteMarkSvg(52.5, y, false) + quoteMarkSvg(73.5, y, false));
+  } else {
+    marks = single ? quoteMarkSvg(2.6, y, true) : (quoteMarkSvg(2.6, y, true) + quoteMarkSvg(23.6, y, true));
+  }
+  return `<svg class="wr-quote-svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">${marks}</svg>`;
+}
 
 /* 칸 배치 계산 — 언제나 1:1 정사각형(cell × cell)
    · 1~4칸: 한 줄(rows=1) 고정. 1·2·3·4칸 모두 4칸이 가로에 딱 들어가는 같은 크기
@@ -74,11 +102,11 @@ export class WritingPad {
   constructor() {
     this.input = $('#wrInput');
     this.grid = $('#wrGrid');
+    this.book = $('#wrBook');
     this.canvas = $('#wrCanvas');
     this.ctx = this.canvas.getContext('2d');
-    this.canvas.width = WR_W * DPR;
-    this.canvas.height = WR_H * DPR;
-    this.ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    this._renderKeys = [];
+    this._mctx = null;
 
     this.cols = WR_COLS;
     this.shapeColor = 'red';
@@ -109,8 +137,9 @@ export class WritingPad {
     this._updateShapeColorUI();
     this.layout();
     this._fitFont();
-    // 강원교육모두체를 미리 받아 둔다(첫 글자에서 바로 보이도록)
-    try { if (document.fonts && document.fonts.load) document.fonts.load('700 100px GangwonModu', '칭찬머리공부보고').catch(() => {}); } catch (e) { /* 무시 */ }
+    // 강원교육모두체를 미리 받아 둔다(첫 글자에서 바로 보이도록) — 글꼴이 준비되면 문장부호 위치를 다시 계산
+    try { if (document.fonts && document.fonts.load) document.fonts.load('700 100px GangwonModu', '칭찬머리공부보고').then(() => this._updatePunctVars()).catch(() => {}); } catch (e) { /* 무시 */ }
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) document.fonts.ready.then(() => this._updatePunctVars()).catch(() => {});
     if (typeof ResizeObserver !== 'undefined') {
       this._ro = new ResizeObserver(() => this._fitFont());
       this._ro.observe(this.grid);
@@ -131,16 +160,20 @@ export class WritingPad {
     try { localStorage.setItem(STORE_KEY, JSON.stringify({ cols: this.cols, shapeColor: this.shapeColor })); } catch (e) { /* 무시 */ }
   }
 
-  _buildGrid() {
+  _buildGrid(resize = true) {
     const grid = this.grid;
     this.geom = writingLayout(this.cols);
     this.rows = this.geom.rows;
     const G = this.geom;
-    grid.style.setProperty('--wr-cols', String(this.cols));
-    grid.style.setProperty('--wr-rows', String(this.rows));
-    grid.style.setProperty('--wr-cell', G.cell + 'px');
-    grid.style.setProperty('--wr-gw', G.w + 'px');
-    grid.style.setProperty('--wr-gh', G.h + 'px');
+    const setVar = (k, v) => {
+      grid.style.setProperty(k, v);
+      if (this.book) this.book.style.setProperty(k, v);
+    };
+    setVar('--wr-cols', String(this.cols));
+    setVar('--wr-rows', String(this.rows));
+    setVar('--wr-cell', G.cell + 'px');
+    setVar('--wr-gw', G.w + 'px');
+    setVar('--wr-gh', G.h + 'px');
     let html = '';
     for (let i = 0; i < this.cols * this.rows; i++) {
       html += `<div class="wr-cell" data-i="${i}" data-row="${Math.floor(i / this.cols)}" data-col="${i % this.cols}">`
@@ -151,7 +184,30 @@ export class WritingPad {
     this.cells = $$('#wrGrid .wr-cell');
     this.chEls = this.cells.map(c => c.querySelector('.wr-ch'));
     this.svgEls = this.cells.map(c => c.querySelector('.wr-shape-svg'));
+    this._renderKeys = new Array(this.cells.length).fill('\u0000');
     for (let i = 0; i < this.cells.length; i++) this._renderShape(i);
+    if (resize) this._resizeCanvas();
+  }
+
+  /* 자유 그리기 캔버스를 지금 격자(gridW × gridH)에 딱 맞춘다 — 기존 선은 같은 비율로 다시 그린다 */
+  _resizeCanvas() {
+    const G = this.geom;
+    this.gw = G.w;
+    this.gh = G.h;
+    this.canvas.width = Math.max(1, Math.round(G.w * DPR));
+    this.canvas.height = Math.max(1, Math.round(G.h * DPR));
+    this.ctx = this.canvas.getContext('2d');
+    this.ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    this.redraw();
+  }
+
+  _scaleStrokes(oldG, newG) {
+    if (!this.strokes.length || !oldG || !oldG.w || !oldG.h) return;
+    const sx = newG.w / oldG.w, sy = newG.h / oldG.h, sc = newG.cell / oldG.cell;
+    this.strokes.forEach(s => {
+      s.pts = s.pts.map(([x, y]) => [clamp(x * sx, 0, newG.w), clamp(y * sy, 0, newG.h)]);
+      s.size = clamp(s.size * sc, 1, 44);
+    });
   }
 
   _bind() {
@@ -163,6 +219,8 @@ export class WritingPad {
     // 글자 모양 점선 색 팔레트 (기본 빨강)
     $$('#wrShapeColors .wr-scolor').forEach(btn => btn.addEventListener('click', () => this.setShapeColor(btn.dataset.scolor)));
     $('#wrClearText').addEventListener('click', () => { this.setText(''); this.input.focus(); });
+    const clearShapesBtn = $('#wrClearShapes');
+    if (clearShapesBtn) clearShapesBtn.addEventListener('click', () => this.clearShapes());
 
     // 가로칸 수 − / ＋ (1~14칸)
     const minus = $('#wrColMinus'), plus = $('#wrColPlus');
@@ -217,6 +275,7 @@ export class WritingPad {
     // 옛 글자 배치에서 칸마다 ‘몇 번째 글자’인지 구해, 글자 순번이 같은 새 칸으로 도형·색을 옮긴다.
     // (칸 수를 줄여 없어진 자리의 도형은 조용히 빠지고, 빈 칸에 찍어 둔 도형은 같은 자리에 남는다.)
     const newGeom = writingLayout(next);
+    const oldGeom = this.geom;
     const oldMap = this._mapText(this.text, this.cols, this.rows);
     const newMap = this._mapText(this.text, next, newGeom.rows);
     const newN = next * newGeom.rows;
@@ -239,7 +298,9 @@ export class WritingPad {
     this.shapeColors = new Array(newN).fill(null);
     for (let j = 0; j < newN; j++) if (remap[j]) { this.shapes[j] = remap[j].shape; this.shapeColors[j] = remap[j].color; }
     this.selected = -1;
-    this._buildGrid();
+    this._buildGrid(false);
+    this._scaleStrokes(oldGeom, newGeom);
+    this._resizeCanvas();
     this._updateColUI();
     this.layout();
     this._fitFont();
@@ -274,21 +335,82 @@ export class WritingPad {
     this.layout();
   }
 
+  /* 칸마다 글자·문장부호 종류 계산 — 직선 따옴표(' ")는 문맥을 보고 여닫음(‘ ’ “ ”)으로 바꾼다 */
+  _resolveText(text, cols, rows = this.rows) {
+    const N = cols * rows;
+    const cells = new Array(N).fill('');
+    const kinds = new Array(N).fill('');
+    const ord = new Array(N).fill(-1);
+    let row = 0, col = 0, used = 0, prev = '';
+    const open = { s: false, d: false };
+    for (let ch of Array.from(String(text == null ? '' : text))) {
+      if (ch === '\r') continue;
+      if (ch === '\n') { prev = '\n'; row += 1; col = 0; continue; }
+      const o = used;
+      used += 1;
+      let out = ch;
+      if (ch === '"' || ch === "'") {
+        const fam = ch === '"' ? 'd' : 's';
+        const openCtx = prev === '' || prev === '\n' || /\s/.test(prev) || /[(\[{<\-–—\/]/.test(prev);
+        const opening = openCtx ? true : !open[fam];
+        open[fam] = opening;
+        out = fam === 'd' ? (opening ? '“' : '”') : (opening ? '‘' : '’');
+      } else if (ch === '“') open.d = true;
+      else if (ch === '”') open.d = false;
+      else if (ch === '‘') open.s = true;
+      else if (ch === '’') open.s = false;
+      let kind = 'normal';
+      if (out === '“' || out === '‘') kind = 'quote-open';
+      else if (out === '”' || out === '’') kind = 'quote-close';
+      else if (out === '.') kind = 'dot';
+      else if (out === ',') kind = 'comma';
+      else if (out === '?') kind = 'qmark';
+      else if (out === '!') kind = 'excl';
+      else if (out === ' ') kind = 'space';
+      if (row < rows) {
+        const i = row * cols + col;
+        cells[i] = out; kinds[i] = kind; ord[i] = o;
+        col += 1;
+        if (col >= cols) { col = 0; row += 1; }
+      }
+      prev = out;
+    }
+    return { cells, kinds, ord, used, N };
+  }
+
   layout() {
     const cols = this.cols, rows = this.rows, N = cols * rows;
-    const m = this._mapText(this.text, cols, rows);
+    const m = this._resolveText(this.text, cols, rows);
     this.cellChars = m.cells;
+    this.cellKinds = m.kinds;
     this.cellOrd = m.ord;
     this.used = m.used;
     for (let i = 0; i < N; i++) {
-      const c = m.cells[i];
+      const ch = m.cells[i];
+      const kind = m.kinds[i];
       const el = this.chEls[i];
       if (!el) continue;
-      const show = c && c !== ' ' ? c : '';
-      if (el.textContent !== show) el.textContent = show;
+      const show = ch && ch !== ' ' ? ch : '';
+      const rkey = kind + '\u0001' + (show || '');
+      if (this._renderKeys[i] !== rkey) {
+        this._renderKeys[i] = rkey;
+        el.className = 'wr-ch';
+        el.removeAttribute('data-quote');
+        if (kind === 'quote-open' || kind === 'quote-close') {
+          el.classList.add('quote', kind);
+          el.setAttribute('data-quote', show);
+          el.innerHTML = writingQuoteSvg(show);
+        } else if (kind === 'dot' || kind === 'comma' || kind === 'qmark' || kind === 'excl') {
+          el.classList.add('punct', 'p-' + kind);
+          el.textContent = show;
+        } else {
+          el.textContent = show;
+        }
+      }
       this.cells[i].classList.toggle('has', !!show);
-      this.cells[i].classList.toggle('space', c === ' ');
-      this.cells[i].dataset.ch = c || '';
+      this.cells[i].classList.toggle('space', kind === 'space');
+      this.cells[i].dataset.ch = ch || '';
+      this.cells[i].dataset.kind = kind;
     }
     const cnt = $('#wrCount');
     if (cnt) {
@@ -310,6 +432,36 @@ export class WritingPad {
     this.fontSize = Math.round(fs * 10) / 10;
     this.grid.style.setProperty('--wr-fs', this.fontSize + 'px');
     this.grid.style.setProperty('--wr-dy', (this.fontSize * 0.006).toFixed(2) + 'px');   // 광학 세로 중앙 보정(칭 위/아래 여백 같게, 약 +0.7px)
+    this._updatePunctVars();
+  }
+
+  /* 문장부호 위치 — 새로 그린 글자의 실제 잉크 상자를 재서 . , 는 좌하단, ? ! 는 정중앙에 놓는다 */
+  _updatePunctVars() {
+    if (!this.grid || !this.geom || !(this.fontSize > 0)) return;
+    try {
+      if (!this._mctx) this._mctx = document.createElement('canvas').getContext('2d');
+      const ctx = this._mctx;
+      const F = 100;
+      ctx.font = `700 ${F}px GangwonModu, Mapo, sans-serif`;
+      const cell = this.geom.cell;
+      const k = this.fontSize / F;
+      Object.keys(PUNCT_POS).forEach(kind => {
+        const m = ctx.measureText(PUNCT_CHAR[kind]);
+        const adv = m.width || F * 0.3;
+        const fbA = Number.isFinite(m.fontBoundingBoxAscent) ? m.fontBoundingBoxAscent : F * 0.88;
+        const fbD = Number.isFinite(m.fontBoundingBoxDescent) ? m.fontBoundingBoxDescent : F * 0.12;
+        const baseY = (F - (fbA + fbD)) / 2 + fbA;
+        const inkCx = (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2;
+        const inkCy = baseY + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2;
+        const offX = (inkCx - adv / 2) * k;      // span(가운데 정렬) 기준 잉크 중심 어긋남
+        const offY = (inkCy - F / 2) * k;
+        const [fx, fy] = PUNCT_POS[kind];
+        const dx = (fx - 0.5) * cell - offX;
+        const dy = (fy - 0.5) * cell - offY;
+        this.grid.style.setProperty('--wr-p-' + kind + '-x', (dx / this.fontSize).toFixed(4) + 'em');
+        this.grid.style.setProperty('--wr-p-' + kind + '-y', (dy / this.fontSize).toFixed(4) + 'em');
+      });
+    } catch (e) { /* 측정 실패해도 기본 글자 위치는 그대로 */ }
   }
 
   /* ───────── 글자 모양 점선 도형 ─────────
@@ -376,11 +528,25 @@ export class WritingPad {
     if (this.cells) this.cells.forEach(c => c.classList.remove('sel'));
   }
 
-  /* ───────── 자유 선 그리기 ───────── */
+  /* 모양 지우기 — 모든 칸에 찍어 둔 점선 도형을 한꺼번에 지운다 (글자·자유 선은 그대로) */
+  clearShapes() {
+    let n = 0;
+    for (let i = 0; i < this.shapes.length; i++) {
+      if (this.shapes[i] !== 'none') {
+        n += 1;
+        this.shapes[i] = 'none';
+        this.shapeColors[i] = null;
+        this._renderShape(i);
+      }
+    }
+    return n;
+  }
+
+  /* ───────── 자유 선 그리기 (좌표 = 격자 gridW × gridH) ───────── */
   _pos(e) {
     const r = this.canvas.getBoundingClientRect();
     if (!r.width || !r.height) return [0, 0];
-    return [clamp((e.clientX - r.left) / r.width * WR_W, 0, WR_W - 0.01), clamp((e.clientY - r.top) / r.height * WR_H, 0, WR_H - 0.01)];
+    return [clamp((e.clientX - r.left) / r.width * this.gw, 0, this.gw - 0.01), clamp((e.clientY - r.top) / r.height * this.gh, 0, this.gh - 0.01)];
   }
 
   _style(ctx, s) {
@@ -497,8 +663,9 @@ export class WritingPad {
     return {
       text: this.text, used: this.used,
       cols: this.cols, rows: this.rows, total: N, minCols: WR_COLS_MIN, maxCols: WR_COLS_MAX,
-      cell: this.geom.cell, gap: this.geom.gap, gridW: this.geom.w, gridH: this.geom.h,
+      cell: this.geom.cell, gap: this.geom.gap, gridW: this.geom.w, gridH: this.geom.h, gw: this.gw, gh: this.gh,
       cells: this.cellChars.slice(),
+      kinds: (this.cellKinds || []).slice(),
       shapes: this.shapes.slice(),
       shapeColors: this.shapeColors.slice(),
       shaped: this.shapes.map((s, i) => (s !== 'none' ? { i, shape: s, color: this.shapeColors[i] || this.shapeColor } : null)).filter(Boolean),

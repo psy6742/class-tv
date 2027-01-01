@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#E7F4FF">
 <title>교실 화면</title>
-<meta name="app-version" content="1.6.0">
+<meta name="app-version" content="1.7.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=160">
+<link rel="stylesheet" href="css/style.css?v=170">
 </head>
 <body data-screen="morning">
 <div id="stage">
@@ -284,7 +284,7 @@
       <div class="pk-bar">
         <span class="pk-lab">모둠 수</span>
         <div class="pk-counts" id="pkCounts">
-          <button data-gc="2">2모둠</button><button data-gc="3">3모둠</button><button data-gc="4" class="on">4모둠</button><button data-gc="5">5모둠</button><button data-gc="6">6모둠</button>
+          <button data-gc="2">2모둠</button><button data-gc="3">3모둠</button><button data-gc="4" class="on">4모둠</button><button data-gc="5">5모둠</button><button data-gc="6">6모둠</button><button data-gc="7">7모둠</button><button data-gc="8">8모둠</button>
         </div>
         <div class="pk-gender">
           <span class="pk-lab sub">성별</span>
@@ -428,6 +428,34 @@
     <div class="sb-grid" id="sbGrid"></div>
   </section>
 
+  <!-- ═══════════ ✅ 체크 (제목 · 기한 · 학생 원터치 체크리스트) ═══════════ -->
+  <section class="screen scr-checklist" id="scr-checklist">
+    <div class="blob ckl-blob1"></div><div class="blob ckl-blob2"></div>
+    <div class="ckl-top">
+      <div class="ckl-tabs" id="cklTabs"></div>
+      <div class="chip ckl-chip"><span class="ckl-em">✅</span>체크 <b id="cklCount">0 / 0명</b></div>
+    </div>
+    <div class="ckl-fields">
+      <input class="ckl-title" id="cklTitle" type="text" maxlength="40" placeholder="제목 (예: 현장체험학습 동의서)" aria-label="체크 제목">
+      <div class="ckl-duewrap">
+        <span class="ckl-duelab">기한</span>
+        <input class="ckl-due" id="cklDue" type="date" aria-label="기한">
+        <span class="ckl-duetext" id="cklDueText">기한 없음</span>
+      </div>
+    </div>
+    <div class="ckl-bar">
+      <div class="ckl-filters" id="cklFilters">
+        <button class="ckl-fbtn on" data-cklfilter="all">전체</button>
+        <button class="ckl-fbtn" data-cklfilter="todo">미체크</button>
+        <button class="ckl-fbtn" data-cklfilter="done">완료</button>
+      </div>
+      <span class="ckl-hint">이름을 콕 누르면 체크 · 다시 누르면 해제</span>
+      <button class="ckl-clear" id="cklClear">모두 해제</button>
+      <button class="ckl-clear done-del" id="cklClearDone">완료 항목 지우기</button>
+    </div>
+    <div class="ckl-grid" id="cklGrid"></div>
+  </section>
+
   <!-- ═══════════ 📝 글씨 (한글 공책 격자) ═══════════ -->
   <section class="screen scr-writing" id="scr-writing">
     <div class="blob wr-blob1"></div><div class="blob wr-blob2"></div>
@@ -477,6 +505,7 @@
       </div>
       <button class="wr-btn" id="wrUndo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>되돌리기</button>
       <button class="wr-btn" id="wrClearLines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>선 지우기</button>
+      <button class="wr-btn" id="wrClearShapes" title="찍어 둔 점선 도형만 지워요 (글자·선 유지)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,3 21,8 12,13 3,8"/><path d="M3 12l9 5 9-5M3 16l9 5 9-5"/></svg>모양 지우기</button>
     </div>
     <div class="wr-book" id="wrBook">
       <div class="wr-grid" id="wrGrid"></div>
@@ -542,6 +571,9 @@
     </div>
   </section>
 
+  <!-- ✅ 체크 미완료 알림 (아침·쉬는 시간·점심·하교 화면 전용 · 누르면 체크 화면으로) -->
+  <div class="ckl-rem" id="cklRem" role="button" tabindex="0" aria-label="아직 체크하지 않은 체크리스트 열기" hidden></div>
+
   <!-- ═══════════ 기능 도크 ═══════════ -->
   <nav class="dock" id="dock" aria-label="기능">
     <button class="dbtn focus" data-go="focus" id="dockFocus" title="집중 종소리"><span class="ic ic-bell">🛎</span>집중</button>
@@ -572,6 +604,7 @@
     <button data-scr="signal">🚥 신호등</button>
     <button data-scr="noise">🔊 소음</button>
     <button data-scr="scoreboard">🪧 점수판</button>
+    <button data-scr="checklist">✅ 체크</button>
     <button data-scr="writing">📝 글씨</button>
     <button data-scr="chalk">👩‍🏫 칠판</button>
     <button data-scr="notice">📢 공지</button>
@@ -583,6 +616,6 @@
   <div id="settingsModal" class="modal" hidden></div>
 </div>
 
-<script type="module" src="js/app.js?v=160"></script>
+<script type="module" src="js/app.js?v=170"></script>
 </body>
 </html>

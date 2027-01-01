@@ -2,7 +2,7 @@
    모든 편집은 초안(draft)에 쓰고 [저장]을 눌러야 반영된다. 저장은 localStorage 뿐이다. */
 import { $, $$, esc, deepClone, linesOf, hhmmToMin, clamp } from './util.js';
 import { S, applySettings, saveSettings } from './store.js';
-import { PHASES, PHASE_NAME, ZONE_SLOTS, DAYS, normGender } from './defaults.js';
+import { PHASES, PHASE_NAME, ZONE_SLOTS, DAYS, normGender, lastPeriodIndexOf, dismissalOfDay } from './defaults.js';
 import { fetchNeisMeal } from './meal.js';
 
 const TABS = [
@@ -126,7 +126,7 @@ export function normalizeTvPublic(input) {
   if (j.ok === false) return { ok: false, error: 'TV 공개 파일을 찾을 수 없어요' };
   const p = (j.tv && typeof j.tv === 'object') ? j.tv : (j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j);
   const kind = String(p.kind || j.kind || '');
-  const out = { ok: true, students: null, zones: null, timetable: null, specialRooms: null, tomorrowSubject: null, className: '', updatedAt: '' };
+  const out = { ok: true, students: null, zones: null, timetable: null, specialRooms: null, tomorrowSubject: null, dismissalTimesByDay: null, className: '', updatedAt: '' };
 
   // 학생 (이름/번호)
   const st = p.students;
@@ -223,6 +223,25 @@ export function normalizeTvPublic(input) {
   if (ts != null && String(ts).trim()) out.tomorrowSubject = String(ts).trim().slice(0, 20);
 
   // 하교 구역 — 배열(단일) 또는 요일별(월~금) 객체 모두 받는다
+  // v1.7: 요일별 하교 ‘시간’ 데이터({start,end})가 dismissalByDay 로 들어와도 구역과 헷갈리지 않게 나눠 읽는다.
+  const isTimePair = v => v && typeof v === 'object' && !Array.isArray(v)
+    && typeof v.start === 'string' && typeof v.end === 'string' && !v.members && !v.students && !v.names && !v.id && !v.name;
+  const normTimePair = v => {
+    if (Array.isArray(v) && v.length === 2) return { start: String(v[0] || ''), end: String(v[1] || '') };
+    if (v && typeof v === 'object') return { start: String(v.start != null ? v.start : (v.dismissalStart != null ? v.dismissalStart : '')), end: String(v.end != null ? v.end : (v.dismissalEnd != null ? v.dismissalEnd : '')) };
+    return null;
+  };
+  const dtCandidate = p.dismissalTimesByDay || p.dismissalTimeByDay || p.weekDismissalTimes || p.dismissalTimes || p.dismissalSchedule || null;
+  if (dtCandidate && typeof dtCandidate === 'object' && !Array.isArray(dtCandidate)) {
+    const times = {};
+    let anyT = false;
+    Object.keys(dtCandidate).forEach(k => {
+      const dk = dayKeyOfTv(k); if (!dk) return;
+      const t = normTimePair(dtCandidate[k]);
+      if (t && (t.start || t.end)) { times[dk] = t; anyT = true; }
+    });
+    if (anyT) out.dismissalTimesByDay = times;
+  }
   const zn = p.dismissalByDay || p.weekDismissal || p.dismissalDays || p.zonesByDay || p.dismissal || p.zones;
   if (zn && typeof zn === 'object') {
     if (Array.isArray(zn)) {
@@ -232,7 +251,13 @@ export function normalizeTvPublic(input) {
       const keys = Object.keys(zn);
       const dayMap = {};
       keys.forEach(k => { const dk = dayKeyOfTv(k); if (dk) dayMap[dk] = zn[k]; });
-      if (Object.keys(dayMap).length && Object.keys(dayMap).length === keys.length) {
+      // 요일별 값이 전부 하교 시간({start,end})이면 구역이 아니라 시간으로 본다
+      const dayVals = Object.keys(dayMap).map(k => dayMap[k]);
+      if (Object.keys(dayMap).length && dayVals.length === keys.length && dayVals.every(isTimePair)) {
+        const times = {};
+        DAYS.forEach(dk => { if (dayMap[dk]) times[dk] = normTimePair(dayMap[dk]); });
+        out.dismissalTimesByDay = times;
+      } else if (Object.keys(dayMap).length && Object.keys(dayMap).length === keys.length) {
         // 요일별 하교 구역
         const parsed = {};
         DAYS.forEach(dk => { if (dayMap[dk] != null) { const z = tvZonesFrom(dayMap[dk]); if (z) parsed[dk] = z; } });
@@ -252,7 +277,7 @@ export function normalizeTvPublic(input) {
   out.className = String(p.className || p['class'] || '').trim().slice(0, 20);
   out.updatedAt = String(p.updatedAt || j.updatedAt || '').slice(0, 32);
   out.kind = kind;
-  const any = out.students || out.zones || out.zonesByDay || out.timetable || out.specialRooms || out.tomorrowSubject;
+  const any = out.students || out.zones || out.zonesByDay || out.timetable || out.specialRooms || out.tomorrowSubject || out.dismissalTimesByDay;
   if (!any) return { ok: false, error: 'TV 공개 파일 형식이 아니에요 (시간표·하교 구역·이름/번호·내일 과목이 없어요)' };
   return out;
 }
@@ -325,7 +350,8 @@ export class SettingsUI {
   _sec_schedule() {
     const s = this.draft.schedule;
     const days = [['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금']];
-    let grid = `<div class="st-grid7"><span class="hd">교시</span><span class="hd">시작</span><span class="hd">종료</span>${days.map(d => `<span class="hd">${d[1]}</span>`).join('')}</div>`;
+    const dayCnt = dk => lastPeriodIndexOf(s, dk) + 1;
+    let grid = `<div class="st-grid7"><span class="hd">교시</span><span class="hd">시작</span><span class="hd">종료</span>${days.map(d => `<span class="hd st-dayhd">${d[1]}<b class="st-daycnt" id="stDayCnt-${d[0]}">${dayCnt(d[0])}교시</b></span>`).join('')}</div>`;
     for (let i = 0; i < 6; i++) {
       grid += `<div class="st-grid7"><span class="pd">${i + 1}교시</span>
         <input type="time" class="st-in st-time-in" data-p="schedule.periods.${i}.start" value="${esc(s.periods[i].start)}">
@@ -338,6 +364,14 @@ export class SettingsUI {
     for (let i = 0; i < 6; i++) {
       roomGrid += `<div class="st-grid7 st-grid-room"><span class="pd">${i + 1}교시</span>${days.map(d => `<input class="st-in pr room" data-p="schedule.specialRooms.${d[0]}.${i}" value="${esc(((sRooms[d[0]] || [])[i]) || '')}" maxlength="8" placeholder="일반 교실" aria-label="${d[1]}요일 ${i + 1}교시 특별실">`).join('')}</div>`;
     }
+    const dBy = s.dismissalByDay || {};
+    const dismissalRows = days.map(d => {
+      const dd = dismissalOfDay(s, d[0]);
+      const cur = (dBy[d[0]] && typeof dBy[d[0]] === 'object') ? dBy[d[0]] : dd;
+      return `<div class="st-dismiss-col"><span class="st-dday">${d[1]}요일</span><div class="st-dismiss-pair">
+        <input type="time" class="st-in st-time-in" data-p="schedule.dismissalByDay.${d[0]}.start" value="${esc(cur.start || '')}" aria-label="${d[1]}요일 하교 시작"><span class="st-hint">~</span>
+        <input type="time" class="st-in st-time-in" data-p="schedule.dismissalByDay.${d[0]}.end" value="${esc(cur.end || '')}" aria-label="${d[1]}요일 하교 종료"></div></div>`;
+    }).join('');
     const order = (s.order || PHASES).map((ph, i) => `
       <div class="st-ord-item" data-ph="${ph}">
         <span class="nm">${i + 1}. ${PHASE_NAME[ph] || ph}</span>
@@ -376,9 +410,9 @@ export class SettingsUI {
         <span class="st-hint">비워 두면 자동 전환에 넣지 않아요</span>
       </div>
       <div class="st-row"><span class="st-lab">하교 시간</span>
-        <input type="time" class="st-in st-time-in" data-p="schedule.dismissal.start" value="${esc(s.dismissal.start)}"><span class="st-hint">~</span>
-        <input type="time" class="st-in st-time-in" data-p="schedule.dismissal.end" value="${esc(s.dismissal.end)}">
+        <div class="st-dismiss-grid">${dismissalRows}</div>
       </div>
+      <div class="st-hint">요일마다 하교 시각이 달라도 돼요 — 뒤쪽 빈 교시는 수업이 끝난 것으로 보고 자동 전환해요.</div>
       <div class="st-row"><span class="st-lab">내일 챙길 과목</span><input class="st-in grow" data-p="schedule.tomorrowSubject" value="${esc(s.tomorrowSubject || '')}" placeholder="비우면 내일 전체 과목"><span class="st-hint">비워 두면 내일 시간표의 모든 과목을 보여 줘요</span></div>
 
       <div class="st-sec">자동 전환 순서</div>
@@ -573,6 +607,12 @@ export class SettingsUI {
       else if (type === 'zonemembers') { const zi = Number(el.closest('.st-zone').dataset.zi); this.draft.weekZones[this.day][zi].members = parseZoneMembersText(v); return; }
       else if (type === 'cleanzones') v = parseCleaningZonesText(v);
       this._set(el.dataset.p, v);
+      const tm = /^schedule\.timetable\.(mon|tue|wed|thu|fri)\.(\d)$/.exec(el.dataset.p || '');
+      if (tm) {
+        const cnt = lastPeriodIndexOf(this.draft.schedule, tm[1]) + 1;
+        const badge = document.getElementById('stDayCnt-' + tm[1]);
+        if (badge) badge.textContent = cnt + '교시';
+      }
     }
   }
 
@@ -662,6 +702,11 @@ export class SettingsUI {
       parts.push('특별실');
     }
     if (r.tomorrowSubject) { this.draft.schedule.tomorrowSubject = r.tomorrowSubject; parts.push('내일 과목'); }
+    if (r.dismissalTimesByDay) {
+      if (!this.draft.schedule.dismissalByDay) this.draft.schedule.dismissalByDay = {};
+      DAYS.forEach(dk => { if (r.dismissalTimesByDay[dk]) this.draft.schedule.dismissalByDay[dk] = { ...r.dismissalTimesByDay[dk] }; });
+      parts.push('하교 시간');
+    }
     if (r.students) { this.draft.students = r.students; parts.push(`학생 ${r.students.length}명`); }
     if (r.zonesByDay) {
       DAYS.forEach(dk => { this.draft.weekZones[dk] = deepClone(r.zonesByDay[dk]); });
@@ -726,6 +771,10 @@ export class SettingsUI {
     const d = deepClone(this.draft);
     // 하교 구역: 요일별을 기준으로 통일 (예전 단일 zones 는 월요일 기준으로 동기화)
     if (d.weekZones) d.zones = deepClone(d.weekZones.mon || d.zones || []);
+    // 요일별 하교 시간: 예전 공통 값도 월요일 기준으로 맞춰 둔다
+    if (d.schedule.dismissalByDay && d.schedule.dismissalByDay.mon) {
+      d.schedule.dismissal = { start: d.schedule.dismissalByDay.mon.start || '', end: d.schedule.dismissalByDay.mon.end || '' };
+    }
     // 시간 검증: 시작이 종료보다 늦으면 경고만 (저장은 그대로)
     const bad = [];
     const chk = (a, b, name) => { const ma = hhmmToMin(a), mb = hhmmToMin(b); if (isFinite(ma) && isFinite(mb) && ma >= mb) bad.push(name); };
@@ -733,7 +782,10 @@ export class SettingsUI {
     d.schedule.periods.forEach((p, i) => chk(p.start, p.end, `${i + 1}교시`));
     chk(d.schedule.lunch.start, d.schedule.lunch.end, '점심');
     if (d.schedule.cleaning.start || d.schedule.cleaning.end) chk(d.schedule.cleaning.start, d.schedule.cleaning.end, '청소');
-    chk(d.schedule.dismissal.start, d.schedule.dismissal.end, '하교');
+    DAYS.forEach(dk => {
+      const dd = (d.schedule.dismissalByDay && d.schedule.dismissalByDay[dk]) || {};
+      chk(dd.start, dd.end, `${DAY_KO[dk]}요일 하교`);
+    });
     applySettings(d, 'settings-saved');
     saveSettings();
     this.close();

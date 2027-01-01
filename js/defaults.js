@@ -1,7 +1,7 @@
 /* defaults.js — 기본 설정값과 가상 예시 자료 (실제 학생·학교 정보 아님) */
 import { deepClone } from './util.js';
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 export const STORAGE_KEY = 'class-tv:v1';
 
 /* 등원 대시보드·학급일지와 같은 날씨·미세먼지 중계 Worker (같은 사용자의 공개 Worker).
@@ -105,6 +105,8 @@ export function defaultSettings() {
       lunch: P_('12:10', '13:00'),
       cleaning: P_('', ''),
       dismissal: P_('14:30', '16:30'),
+      /* 요일별 하교 시간 (v1.7) — 예전 공통 dismissal 값은 normalizeSettings 가 월~금에 복사한다 */
+      dismissalByDay: DAYS.reduce((o, d) => { o[d] = P_('14:30', '16:30'); return o; }, {}),
       timetable: {
         mon: ['국어', '수학', '체육', '과학', '사회', '음악'],
         tue: ['수학', '국어', '영어', '미술', '미술', '창체'],
@@ -280,6 +282,25 @@ export function normalizeSettings(raw) {
     d.schedule.lunchDefault = Number.isFinite(lm) ? Math.round(Math.max(10, Math.min(60, lm))) : 20;
   }
 
+  /* 요일별 하교 시간 — v1.7. 예전 기기의 공통 dismissal(start~end) 하나뿐이면 월~금 모두에 그대로 복사한다 */
+  {
+    const rawSch = isObj(raw.schedule) ? raw.schedule : {};
+    const legacy = isObj(rawSch.dismissal) ? rawSch.dismissal : null;
+    const byRaw = isObj(rawSch.dismissalByDay) ? rawSch.dismissalByDay : null;
+    const legacyStart = legacy && typeof legacy.start === 'string' ? legacy.start : d.schedule.dismissal.start;
+    const legacyEnd = legacy && typeof legacy.end === 'string' ? legacy.end : d.schedule.dismissal.end;
+    const by = {};
+    DAYS.forEach(dk => {
+      const r = byRaw && isObj(byRaw[dk]) ? byRaw[dk] : null;
+      by[dk] = {
+        start: r && typeof r.start === 'string' ? r.start : legacyStart,
+        end: r && typeof r.end === 'string' ? r.end : legacyEnd,
+      };
+    });
+    d.schedule.dismissalByDay = by;
+    d.schedule.dismissal = legacy ? { start: legacyStart, end: legacyEnd } : { start: by.mon.start, end: by.mon.end };
+  }
+
   /* 특별실 — 요일별 6칸 문자열로 정리 */
   if (!isObj(d.schedule.specialRooms)) d.schedule.specialRooms = {};
   const srRaw = d.schedule.specialRooms;
@@ -298,6 +319,25 @@ export function normalizeSettings(raw) {
   const vol = Number(d.cleaning.volume);
   d.cleaning.volume = Number.isFinite(vol) ? Math.max(0, Math.min(100, vol)) : 70;
   return d;
+}
+
+/* ───────── v1.7 요일별 시간표 도우미 ───────── */
+/** 그 요일 시간표에서 ‘과목이 있는 마지막 교시’의 0부터 세는 index.
+ *  뒤쪽 빈 교시는 수업이 끝난 것으로 보고, 중간 빈 교시는 있어도 마지막 비어 있지 않은 교시까지만 수업한다.
+ *  여섯 교시가 모두 비어 있으면 예전처럼 6교시(마지막 index 5)로 본다. */
+export function lastPeriodIndexOf(schedule, dayKey) {
+  const tt = schedule && schedule.timetable && Array.isArray(schedule.timetable[dayKey]) ? schedule.timetable[dayKey] : [];
+  let last = -1;
+  for (let i = 0; i < Math.max(6, tt.length); i++) if (String(tt[i] == null ? '' : tt[i]).trim()) last = i;
+  return last >= 0 ? last : 5;
+}
+/** 그 요일의 하교 시작/종료 시각 — 요일별 값이 없으면 예전 공통 dismissal 값 */
+export function dismissalOfDay(schedule, dayKey) {
+  const by = schedule && schedule.dismissalByDay;
+  const d = by && dayKey ? by[dayKey] : null;
+  if (d && typeof d === 'object') return { start: String(d.start == null ? '' : d.start), end: String(d.end == null ? '' : d.end) };
+  const leg = schedule && schedule.dismissal;
+  return { start: String((leg && leg.start) || ''), end: String((leg && leg.end) || '') };
 }
 
 function clampNum(v, a, b) {

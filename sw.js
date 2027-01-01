@@ -1,11 +1,11 @@
 /* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다 */
-const VERSION = 'class-tv-v1.6';
+const VERSION = 'class-tv-v1.7';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=160',
-  './js/app.js?v=160',
+  './css/style.css?v=170',
+  './js/app.js?v=170',
   './js/util.js',
   './js/defaults.js',
   './js/store.js',
