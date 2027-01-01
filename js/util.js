@@ -72,6 +72,20 @@ export function dayKeyOf(d) {
 export function isoDate(d = new Date()) {
   return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
 }
+/** 시각 표기 — 24시간제 '08:42' / 12시간제 '오전 8:42' */
+export function fmtHM(d = new Date(), timeFormat = '24') {
+  const mm = pad2(d.getMinutes());
+  const h = d.getHours();
+  if (timeFormat === '12') return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${mm}`;
+  return pad2(h) + ':' + mm;
+}
+/** 초 포함 시각 — 24시간제 '08:42:31' / 12시간제 '08:42:31' (오전·오후는 따로 표시) */
+export function fmtHMS(d = new Date(), timeFormat = '24') {
+  const mm = pad2(d.getMinutes()), ss = pad2(d.getSeconds());
+  const h = timeFormat === '12' ? (d.getHours() % 12 || 12) : d.getHours();
+  return pad2(h) + ':' + mm + ':' + ss;
+}
+
 /** '3월 15일 월요일' */
 export function koDateFull(d = new Date()) {
   const w = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'][d.getDay()];

@@ -1,12 +1,12 @@
 /* app.js — 교실 화면 (class-tv) v1.1 메인
    시각 기반 자동 전환 · 시계 · 타이머(숫자/파이/스톱워치) · 점심 카운트다운 · 발표·모둠·짝 뽑기 · 청소 음악 ·
    집중 신호등 · 소음 측정 · 칠판 판서 · 한 줄 공지 · 도구 시계 · 설정 */
-import { $, $$, esc, clamp, pad2, hhmmToMin, minToHHMM, secToMS, csToStop, dayKeyOf, isoDate, koDateFull, highlightBrackets, shuffle, randInt, linesOf } from './util.js';
-import { S, loadSettings, saveSettings, applySettings, patchSettings, onChange, mealCacheGet } from './store.js';
+import { $, $$, esc, clamp, pad2, hhmmToMin, minToHHMM, secToMS, csToStop, dayKeyOf, isoDate, koDateFull, highlightBrackets, shuffle, randInt, linesOf, fmtHM, fmtHMS } from './util.js';
+import { S, loadSettings, saveSettings, applySettings, patchSettings, onChange, mealCacheGet, mealOverrideGet, mealOverrideSet } from './store.js';
 import { APP_VERSION, PHASES, PHASE_NAME, ZONE_SLOTS, defaultSettings, DAYS, SEASONS, SEASON_LABEL, seasonOfMonth } from './defaults.js';
 import { refreshWeather, paintWeather, weatherState, onWeather } from './weather.js';
 import { getTodayMeal } from './meal.js';
-import { unlockAudio, chime, BuiltinMelody } from './audio.js';
+import { unlockAudio, chime, BuiltinMelody, tickSound, signalSound, focusBell } from './audio.js';
 import { Chalkboard, CHALK_COLORS } from './chalk.js';
 import { NoiseMeter, NOISE_YEL, NOISE_RED } from './noise.js';
 import { SettingsUI } from './settings.js';
@@ -21,7 +21,7 @@ window.addEventListener('resize', fit);
 fit();
 
 /* ══════════════ 1. 기본 상태 ══════════════ */
-const TASK_COLORS = ['#3FA5F5', '#2FC39B', '#FFB23E', '#EC6684'];
+const TASK_COLORS = ['#3FA5F5', '#2FC39B', '#FFB23E', '#EC6684', '#8C7BFF'];
 const STEP_COLORS = ['#35C39B', '#54B4EE', '#FFB340', '#F07FA0'];
 const ZONE_COLORS = ['#2FBF97', '#51B2EC', '#F2A93B', '#EE7E9E'];
 const CHECK_COLORS = ['#35C39B', '#54B4EE', '#F07FA0'];
@@ -41,7 +41,7 @@ let mealDay = '';
 let toastTimer = null;
 
 /* 타이머 상태 (숫자·파이 공용) */
-const tstate = { total: 180, remain: 180, running: false, endAt: 0, done: false, tab: 'timer', lastQuick: 3 };
+const tstate = { total: 180, remain: 180, running: false, endAt: 0, done: false, tab: 'timer', lastQuick: 3, tickMark: 0 };
 /* 스톱워치 */
 const sw = { acc: 0, running: false, startAt: 0, laps: [] };
 /* 점심 카운트다운 */
@@ -52,6 +52,7 @@ const pickState = { current: null, excluded: new Set(), tab: 'one', groupCount: 
 const music = { audio: null, blobUrl: '', name: '청소 노래', playing: false, startedOnce: false, melody: null, usingFile: true, rounds: 0, finished: false, broken: false };
 let cleaningEdit = false;
 let clockBuilt = false;
+let lunchEdit = false;
 
 /* ══════════════ 2. 토스트 ══════════════ */
 function toast(msg, ms = 2400) {
@@ -114,6 +115,7 @@ function showScreen(id, opts = {}) {
   // 떠나는 화면 정리
   if (prev === 'noise' && id !== 'noise' && noiseMeter) noiseMeter.close();
   if (prev === 'notice' && id !== 'notice') commitNoticeEdit();
+  if (prev === 'lunch' && id !== 'lunch' && lunchEdit) lunchEditClose(false);
   if (id === 'chalk' && prev !== 'chalk') S.session.chalkReturn = prev || 'morning';
 
   if (manual) S.session.manual = true;
@@ -235,18 +237,63 @@ function paintGlobalDate(d = new Date()) {
   const t = koDateFull(d);
   if (el.textContent !== t) el.textContent = t;
 }
-function renderMorning() {
-  const d = new Date();
-  $('#morClock').textContent = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+function timeFmt() { return (S.settings.clock && S.settings.clock.timeFormat === '12') ? '12' : '24'; }
+
+/** 지금이 몇 교시 수업 시간인가 (0부터 · 아니면 -1) */
+function classPeriodAt(now) {
+  const s = S.settings.schedule;
+  const dayKey = dayKeyOf(now);
+  if (!dayKey) return -1;
+  const t = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  const p = s.periods.map(x => ({ s: hhmmToMin(x.start), e: hhmmToMin(x.end) }));
+  for (let i = 0; i < p.length; i++) {
+    if (isFinite(p[i].s) && isFinite(p[i].e) && t >= p[i].s && t < p[i].e) return i;
+  }
+  return -1;
+}
+
+/** 교시·요일별 특별실 (비어 있으면 일반 교실) */
+function specialRoomAt(dayKey, idx) {
+  const sr = S.settings.schedule.specialRooms || {};
+  const arr = sr[dayKey];
+  const v = Array.isArray(arr) ? arr[idx] : '';
+  return v ? String(v).trim() : '';
+}
+function milkOn() { return S.settings.breakTime.milk !== false; }
+/** 2교시가 특별실 이동 수업인 날 → 아침 할 일에 ‘우유 마시기’ 자동 추가 */
+function isMilkAutoDay(now) {
+  if (!milkOn()) return false;
+  const dayKey = dayKeyOf(now);
+  if (!dayKey) return false;
+  return !!specialRoomAt(dayKey, 1);
+}
+function morningTasks(now) {
+  const base = (S.settings.morning.tasks || []).slice(0, 4).map(t => String(t == null ? '' : t).trim()).filter(Boolean);
+  const already = base.some(t => t.replace(/\s+/g, '') === '우유마시기');
+  if (isMilkAutoDay(now) && !already) return { list: [...base, '우유 마시기'].slice(0, 5), autoMilk: true };
+  return { list: base, autoMilk: false };
+}
+
+let lastMorningFocus = null, lastMorningFmt = '', lastMorningDay = '', lastMorningMilk = false;
+function renderMorning(now = new Date()) {
+  const d = now instanceof Date ? now : new Date(now);
+  const tf = timeFmt();
+  const scr = $('#scr-morning');
+  const focused = classPeriodAt(d) >= 0;         // 수업 시간 중 화면을 켜면 — 왼쪽 시계 + 집중 문구
+  scr.classList.toggle('class-focus', focused);
+  scr.classList.toggle('h12', tf === '12');
+  $('#morClock').textContent = fmtHM(d, tf);
   paintGlobalDate(d);
   $('#morPhase').textContent = phaseLabelAt(d);
   const head = String(S.settings.morning.headline || '').trim();
   const sp = head.indexOf(' ');
   if (sp > 0) $('#morHeadline').innerHTML = `<b>${esc(head.slice(0, sp))}</b> ${esc(head.slice(sp + 1))}`;
   else $('#morHeadline').textContent = head;
-  const tasks = (S.settings.morning.tasks || []).slice(0, 4);
-  $('#morTasks').innerHTML = tasks.map((t, i) => `
-    <div class="item"><div class="num" style="background:${TASK_COLORS[i % TASK_COLORS.length]}">${i + 1}</div><div class="txt">${esc(t)}</div></div>`).join('');
+  const mt = morningTasks(d);
+  scr.classList.toggle('extra-task', mt.list.length >= 5);
+  $('#morTasks').innerHTML = mt.list.map((t, i) => `
+    <div class="item${mt.autoMilk && i === mt.list.length - 1 ? ' milk-auto' : ''}"><div class="num" style="background:${TASK_COLORS[i % TASK_COLORS.length]}">${i + 1}</div><div class="txt">${esc(t)}</div></div>`).join('');
+  lastMorningFocus = focused; lastMorningFmt = tf; lastMorningDay = isoDate(d); lastMorningMilk = mt.autoMilk;
 }
 
 /* ══════════════ 6. 쉬는 시간 ══════════════ */
@@ -265,6 +312,7 @@ function breakWindowsOfDay(dayKey) {
 }
 
 let breakCacheKey = '';
+let lastAlarmKey = '';
 function updateBreak(now, force = false) {
   const s = S.settings.schedule;
   const dayKey = dayKeyOf(now) || 'mon';
@@ -279,33 +327,75 @@ function updateBreak(now, force = false) {
   }
   const total = win ? (win.end - win.start) : 10;
   const remain = win && !preview ? (win.end - t) : total;
-  const subj = win ? (tt[win.nextIdx] || '') : '';
+  const nextIdx = win ? win.nextIdx : -1;
+  const subj = nextIdx >= 0 ? String(tt[nextIdx] || '').trim() : '';
+  const room = nextIdx >= 0 ? specialRoomAt(dayKey, nextIdx) : '';
   const frac = total > 0 ? clamp(remain / total, 0, 1) : 0;
   const C = 2 * Math.PI * 200;
   const arc = $('#brArc');
   if (arc) arc.setAttribute('stroke-dasharray', `${(C * frac).toFixed(1)} ${C.toFixed(1)}`);
   $('#brTime').textContent = secToMS(remain * 60);
-  // 다음 교시 과목이 비어 있으면(시간표 미입력 등) 빈 따옴표 없이 한 줄만 크게
-  const hasSubj = !!(subj && String(subj).trim());
-  const l1 = hasSubj ? (S.settings.breakTime.line1 || '') : '화장실 다녀오세요.';
-  const tpl = S.settings.breakTime.line2 || '';
-  if ($('#brLine1').textContent !== l1) $('#brLine1').textContent = l1;
-  const line2 = $('#brLine2');
-  line2.hidden = !hasSubj;
-  const key = (hasSubj ? (tpl + '\u0001' + subj) : '\u0002');
-  if (force || key !== breakCacheKey) {
-    breakCacheKey = key;
-    if (!hasSubj) { line2.innerHTML = ''; return; }
+
+  const alarm = !preview && !!room && remain <= 5 + 1e-9;      // 수업 시작 5분 전 — 이동 알람
+  const special = !!room && !alarm;                            // 특별실 이동 수업 전 쉬는 시간 — 이동 준비
+  const milk = !room && nextIdx === 1 && milkOn();             // 1교시 후 쉬는 시간 — 우유 급식
+  const scr = $('#scr-break');
+  if (scr) {
+    scr.classList.toggle('br-alarm', alarm);
+    scr.classList.toggle('br-special', special);
+    scr.classList.toggle('br-milk', !!milk);
+  }
+  if (alarm) {
+    const key = `${isoDate(now)}|${dayKey}|${nextIdx}`;
+    if (lastAlarmKey !== key) {
+      lastAlarmKey = key;
+      if (S.settings.chime) chime('move');
+    }
+  }
+
+  let l1Html = '', l2Html = '', l2Hidden = false;
+  if (alarm) {
+    l1Html = `<span class="hl">‘${esc(room)}’</span>로`;
+    l2Html = '안전하게 이동하세요.';
+  } else if (special) {
+    l1Html = esc(S.settings.breakTime.line1 || '화장실 다녀오고');
+    l2Html = `<span class="hl">‘${esc(subj || room)}’</span> 이동 준비하세요.`;
+  } else if (milk) {
+    l1Html = '화장실 다녀와서';
+    l2Html = `<span class="hl">우유</span> 마셔요.`;
+  } else if (subj) {
+    l1Html = esc(S.settings.breakTime.line1 || '');
+    const tpl = S.settings.breakTime.line2 || '';
     const hl = `<span class="hl">‘${esc(subj)}’</span>`;
     const parts = tpl.split('{과목}');
     if (parts.length > 1) {
       let pre = parts[0] || '', post = parts.slice(1).join('{과목}') || '';
       if (/[‘'“]$/.test(pre)) pre = pre.slice(0, -1);
       if (/^[’'”]/.test(post)) post = post.slice(1);
-      line2.innerHTML = esc(pre) + hl + esc(post);
-    } else {
-      line2.innerHTML = hl + esc(tpl);
-    }
+      l2Html = esc(pre) + hl + esc(post);
+    } else l2Html = hl + esc(tpl);
+  } else {
+    l1Html = '화장실 다녀오세요.';
+    l2Hidden = true;
+  }
+  const key = [l1Html, l2Html, l2Hidden ? '1' : '0', alarm ? 'A' : special ? 'S' : milk ? 'M' : 'N'].join('\u0001');
+  if (force || key !== breakCacheKey) {
+    breakCacheKey = key;
+    const l1 = $('#brLine1'); if (l1.innerHTML !== l1Html) l1.innerHTML = l1Html;
+    const line2 = $('#brLine2');
+    line2.hidden = l2Hidden;
+    line2.innerHTML = l2Html;
+  }
+  // 이동 준비·이동 알람·우유 문구는 길이에 맞춰 글씨를 줄여 한 줄에 깔끔하게 (글꼴이 늦게 떠도 다시 맞춤)
+  const el1 = $('#brLine1'), el2 = $('#brLine2');
+  if (alarm || special || milk) {
+    const plain1 = alarm ? `‘${room}’로` : (special ? (S.settings.breakTime.line1 || '화장실 다녀오고') : '화장실 다녀와서');
+    const plain2 = alarm ? '안전하게 이동하세요.' : (special ? `‘${subj || room}’ 이동 준비하세요.` : '우유 마셔요.');
+    fitTomorrowFont(el1, plain1, alarm ? 900 : 960, 134, 56);   // .hl 강조 여백(34px)까지 감안
+    fitTomorrowFont(el2, plain2, alarm ? 950 : 900, alarm ? 100 : 106, 56);
+  } else if (el1.style.fontSize || el2.style.fontSize) {
+    el1.style.fontSize = '';
+    el2.style.fontSize = '';
   }
 }
 
@@ -340,9 +430,44 @@ function renderLunchMenu() {
 async function loadMeal(force = false) {
   const d = isoDate();
   mealDay = d;
+  const ov = mealOverrideGet(d);                 // 점심 화면에서 직접 고친 오늘 메뉴
+  if (ov) { meal = { dishes: ov, source: 'manual-override' }; if (!lunchEdit) renderLunchMenu(); return; }
   const r = await getTodayMeal(S.settings, force);
+  if (mealOverrideGet(d)) return;                // 불러오는 사이 직접 고쳤으면 그대로 둔다
   meal = r;
+  if (!lunchEdit) renderLunchMenu();
+}
+
+/* 점심 화면에서 바로 메뉴 고치기 — ✏️ 메뉴 수정 */
+function lunchEditOpen() {
+  if (lunchEdit) return;
+  lunchEdit = true;
+  const dishes = (meal.dishes && meal.dishes.length) ? meal.dishes.slice(0, 7) : ((S.settings.meal.manual || []).slice(0, 7));
+  const ta = $('#luEdText');
+  ta.value = dishes.join('\n');
+  $('#luEditor').hidden = false;
+  $('#scr-lunch').classList.add('lu-editing');
+  $('#luEdit').classList.add('on');
   renderLunchMenu();
+  ta.focus();
+  try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* 무시 */ }
+}
+function lunchEditClose(save) {
+  if (!lunchEdit) return;
+  if (save) {
+    const dishes = linesOf($('#luEdText').value, 7).map(x => x.slice(0, 24));
+    if (!dishes.length) { toast('메뉴를 한 줄 이상 적어 주세요'); return; }
+    mealOverrideSet(isoDate(), dishes);
+    patchSettings(s => { s.meal.manual = dishes; }, 'meal-manual');
+    meal = { dishes, source: 'manual' };
+    mealDay = isoDate();
+  }
+  lunchEdit = false;
+  $('#luEditor').hidden = true;
+  $('#scr-lunch').classList.remove('lu-editing');
+  $('#luEdit').classList.remove('on');
+  renderLunchMenu();
+  if (save) toast('오늘 점심 메뉴를 저장했어요');
 }
 
 function enterLunch(auto) {
@@ -612,8 +737,10 @@ function enterTimer() {
   $$('.scr-timer .tm-panel').forEach(p => { p.hidden = p.dataset.tpanel !== tab; });
   $('#tmMins').hidden = tab === 'stopwatch';
   $('#swLap').hidden = tab !== 'stopwatch';
+  $('#swTimeReset').hidden = tab !== 'stopwatch';
   $('#tmResetLabel').textContent = tab === 'stopwatch' ? '전체 리셋' : '초기화';
   $('#scr-timer').classList.toggle('tab-stopwatch', tab === 'stopwatch');
+  $('#scr-timer').classList.toggle('tab-pie', tab === 'pie');
   $$('.scr-timer .tm-panel[data-tpanel="pie"] .pie-wrap').forEach(el => el.classList.toggle('done', tstate.done));
   if (tab === 'pie' && !$('#pieSvg')._built) buildPieDial();
   paintTimer();
@@ -633,6 +760,7 @@ function setTimerTotal(sec) {
   tstate.remain = sec;
   tstate.running = false;
   tstate.done = false;
+  tstate.tickMark = 0;
   if (!$('#pieSvg')._built) buildPieDial(); else updatePieDial();
   // 빠른 버튼 강조
   const m = sec % 60 === 0 ? sec / 60 : 0;
@@ -647,6 +775,7 @@ function timerStart() {
   if (tstate.running) return;
   if (tstate.remain <= 0) { tstate.remain = tstate.total; }
   tstate.done = false;
+  tstate.tickMark = 0;
   tstate.running = true;
   tstate.endAt = performance.now() + tstate.remain * 1000;
   paintTimer();
@@ -660,6 +789,7 @@ function timerPause() {
 function timerReset() {
   tstate.running = false;
   tstate.done = false;
+  tstate.tickMark = 0;
   tstate.remain = tstate.total;
   paintTimer();
 }
@@ -671,8 +801,16 @@ function timerTick() {
     tstate.remain = 0;
     tstate.running = false;
     tstate.done = true;
+    tstate.tickMark = 0;
     if (S.settings.chime) chime('end');
-  } else tstate.remain = remain;
+  } else {
+    tstate.remain = remain;
+    const secLeft = Math.ceil(remain);
+    if (secLeft >= 1 && secLeft <= 3 && tstate.tickMark !== secLeft) {   // 3·2·1초 전 째깍째깍
+      tstate.tickMark = secLeft;
+      if (S.settings.chime) tickSound(secLeft);
+    }
+  }
   if (current === 'timer') paintTimer();
 }
 
@@ -768,11 +906,13 @@ function paintStopwatch() {
 function swStart() { if (sw.running) return; sw.startAt = performance.now(); sw.running = true; paintStopwatch(); }
 function swPause() { if (!sw.running) return; sw.acc += performance.now() - sw.startAt; sw.running = false; paintStopwatch(); }
 function swReset() { sw.running = false; sw.acc = 0; sw.laps = []; paintStopwatch(); paintLaps(); }
+/** 시간만 리셋 — 저장해 둔 기록(랩) 목록은 그대로 두고 타이머 숫자만 00:00.00 */
+function swTimeReset() { sw.running = false; sw.acc = 0; sw.startAt = 0; paintStopwatch(); }
 function swLap() {
   const ms = swElapsed();
   if (ms < 10) { toast('스톱워치를 시작한 뒤 기록해 주세요'); return; }
   const prev = sw.laps.length ? sw.laps[sw.laps.length - 1].total : 0;
-  sw.laps.push({ n: sw.laps.length + 1, total: ms, split: ms - prev });
+  sw.laps.push({ n: sw.laps.length + 1, total: ms, split: ms - prev, name: '' });
   paintLaps(true);
 }
 function paintLaps(scroll = false) {
@@ -780,8 +920,38 @@ function paintLaps(scroll = false) {
   if (!box) return;
   if (!sw.laps.length) { box.hidden = true; box.innerHTML = ''; return; }
   box.hidden = false;
-  box.innerHTML = sw.laps.map(l => `<div class="sw-lap"><span class="n">${l.n}</span><span class="t">${csToStop(l.total)}</span><span class="s">+${csToStop(l.split)}</span></div>`).join('');
+  box.innerHTML = sw.laps.map((l, i) => `<div class="sw-lap" data-lap="${i}"><span class="n">${l.n}</span><span class="t">${csToStop(l.total)}</span><span class="s">+${csToStop(l.split)}</span><button class="nm ${l.name ? 'has' : ''}" data-lapname="${i}" title="눌러서 이름 붙이기">${l.name ? esc(l.name) : '＋ 이름'}</button></div>`).join('');
   if (scroll) box.scrollTop = box.scrollHeight;
+}
+/** 기록(랩) 이름 붙이기 — 클릭하면 그 자리에서 입력칸으로 */
+function startLapRename(i) {
+  const box = $('#swLaps');
+  const lap = sw.laps[i];
+  if (!box || !lap) return;
+  const btn = box.querySelector(`.sw-lap[data-lap="${i}"] .nm`);
+  if (!btn) return;
+  const inp = document.createElement('input');
+  inp.className = 'sw-lapin';
+  inp.type = 'text';
+  inp.maxLength = 16;
+  inp.placeholder = '이름 (메모)';
+  inp.value = lap.name || '';
+  inp.setAttribute('aria-label', `${lap.n}번 기록 이름`);
+  btn.replaceWith(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    if (save) lap.name = inp.value.replace(/\s+/g, ' ').trim().slice(0, 16);
+    paintLaps();
+  };
+  inp.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  inp.addEventListener('blur', () => finish(true));
+  inp.addEventListener('click', e => e.stopPropagation());
 }
 
 function timerMainStart() { if (tstate.tab === 'stopwatch') swStart(); else timerStart(); }
@@ -829,8 +999,9 @@ function paintPick() {
     exEl.hidden = true;
     exEl.innerHTML = '';
   }
-  // 모둠 수 버튼 강조
+  // 모둠 수 버튼 강조 · 홀수 짝 토글
   $$('#pkCounts button').forEach(b => b.classList.toggle('on', Number(b.dataset.gc) === pickState.groupCount));
+  $$('#pkOdd button').forEach(b => b.classList.toggle('on', Number(b.dataset.odd) === oddPairMode()));
   if (pickState.tab === 'group') {
     if (pickState.groups) renderGroups(); else paintGroupPlaceholder();
   }
@@ -939,6 +1110,16 @@ function renderGroups() {
     </div>`).join('');
 }
 
+function oddPairMode() { return Number(S.settings.pick && S.settings.pick.odd) === 3 ? 3 : 1; }
+/** 학생 수 → 짝 묶음 크기들 (홀수면 1인 짝 또는 3인 짝) */
+function pairSizes(n) {
+  if (!(n > 0)) return [];
+  if (n === 1) return [1];
+  if (n % 2 === 0) return Array(n / 2).fill(2);
+  if (oddPairMode() === 3 && n >= 3) return [...Array((n - 3) / 2).fill(2), 3];
+  return [...Array((n - 1) / 2).fill(2), 1];
+}
+
 function pairGridParams(n) {
   const fs = n <= 6 ? 46 : n <= 8 ? 42 : 36;
   const ch = n <= 5 ? 96 : n <= 7 ? 84 : 74;
@@ -947,19 +1128,23 @@ function pairGridParams(n) {
 
 function paintPairPlaceholder() {
   const st = S.settings.students || [];
-  const n = Math.max(1, Math.ceil(st.length / 2));
-  const { fs, ch } = pairGridParams(n);
   const el = $('#pkPairs');
-  el.style.gridTemplateRows = `repeat(${Math.ceil(n / 2)}, ${ch}px)`;
   if (!st.length) { el.innerHTML = '<div class="pk-empty">학생 목록이 비어 있어요</div>'; return; }
-  el.innerHTML = Array.from({ length: n }, () => `
-    <div class="pkp-card placeholder" style="font-size:${fs}px;height:${ch - 4}px"><span class="qmark">?</span><span class="x">♥</span><span class="qmark">?</span></div>`).join('');
+  const sizes = pairSizes(st.length);
+  const n = Math.max(1, sizes.length);
+  const { fs, ch } = pairGridParams(n);
+  el.style.gridTemplateRows = `repeat(${Math.ceil(n / 2)}, ${ch}px)`;
+  el.innerHTML = sizes.map(sz => {
+    const inner = Array.from({ length: sz }, () => '<span class="qmark">?</span>').join('<span class="x">•</span>');
+    return `<div class="pkp-card placeholder${sz === 3 ? ' triple' : ''}" style="font-size:${fs}px;height:${ch - 4}px">${inner}</div>`;
+  }).join('');
 }
 
 function makePairs() {
   const st = shuffle(S.settings.students || []);
   const pairs = [];
-  for (let i = 0; i < st.length; i += 2) pairs.push(st.slice(i, i + 2));
+  let i = 0;
+  pairSizes(st.length).forEach(sz => { pairs.push(st.slice(i, i + sz)); i += sz; });
   pickState.pairs = pairs;
   paintPick();
 }
@@ -972,25 +1157,48 @@ function renderPairs() {
   el.style.gridTemplateRows = `repeat(${Math.ceil(n / 2)}, ${ch}px)`;
   if (!n) { el.innerHTML = '<div class="pk-empty">학생 목록이 비어 있어요</div>'; return; }
   el.innerHTML = pairs.map(p => {
-    if (p.length === 2) {
-      return `<div class="pkp-card" style="font-size:${fs}px;height:${ch - 4}px"><span class="no">${p[0].no}</span>${esc(p[0].name)}<span class="x">♥</span><span class="no">${p[1].no}</span>${esc(p[1].name)}</div>`;
+    if (p.length >= 2) {
+      let f = fs;
+      if (p.length === 3) {
+        const L = p.reduce((a, s) => a + Array.from(String(s.name)).length, 0);
+        f = clamp(Math.floor(455 / (L + 0.8)), 20, fs);
+      }
+      const sep = '<span class="x">•</span>';
+      return `<div class="pkp-card${p.length === 3 ? ' triple' : ''}" style="font-size:${f}px;height:${ch - 4}px">${p.map(s => `<span class="no">${s.no}</span>${esc(s.name)}`).join(sep)}</div>`;
     }
     return `<div class="pkp-card solo" style="font-size:${fs}px;height:${ch - 4}px"><span class="no">${p[0].no}</span>${esc(p[0].name)}<span class="x">혼자</span></div>`;
   }).join('');
 }
 
 /* ══════════════ 11. 하교 시간 ══════════════ */
-function nextSchoolDaySubject(now) {
+/** 내일 챙기기 — 직접 적은 과목이 있으면 그것, 비어 있으면 내일 전체 과목 */
+function tomorrowInfo(now) {
   const s = S.settings.schedule;
-  if (s.tomorrowSubject && s.tomorrowSubject.trim()) return s.tomorrowSubject.trim();
+  const explicit = String(s.tomorrowSubject == null ? '' : s.tomorrowSubject).trim();
+  if (explicit) return { kind: 'one', text: `내일 ‘${explicit}’ 챙기기` };
   for (let d = 1; d <= 8; d++) {
     const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
     const key = dayKeyOf(dt);
     if (!key) continue;
-    const subj = (s.timetable[key] || []).find(x => x && x.trim());
-    if (subj) return subj.trim();
+    const list = (s.timetable[key] || []).map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+    if (list.length) return { kind: 'all', text: `내일: ${list.join(' · ')}` };
   }
-  return '';
+  return { kind: 'none', text: '내일 준비물 챙기기' };
+}
+
+let noticeCanvas = null;
+function fitTomorrowFont(el, text, maxW = 1240, base = 52, min = 26) {
+  let fs = base;
+  try {
+    if (!noticeCanvas) noticeCanvas = document.createElement('canvas').getContext('2d');
+    while (fs > min) {
+      noticeCanvas.font = `${fs}px Mapo, sans-serif`;
+      if (noticeCanvas.measureText(text).width <= maxW) break;
+      fs -= 2;
+    }
+  } catch (e) { /* 무시 */ }
+  el.style.fontSize = fs + 'px';
+  return fs;
 }
 
 function dismissalZonesFor(now) {
@@ -1002,12 +1210,14 @@ function dismissalZonesFor(now) {
 
 function renderDismissal() {
   const now = new Date();
-  $('#diClock').textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
-  const subj = nextSchoolDaySubject(now);
-  const hasSubj = !!subj;
-  $('#diTomorrow').textContent = hasSubj ? `내일 ‘${subj}’ 챙기기` : '내일 준비물 챙기기';
+  const info = tomorrowInfo(now);
+  const diEl = $('#diTomorrow');
+  diEl.textContent = info.text;
+  diEl.style.fontSize = '';
   const scr = $('#scr-dismissal');
-  scr.classList.toggle('big-notice', hasSubj);
+  scr.classList.toggle('big-notice', info.kind !== 'none');
+  scr.classList.toggle('all-subj', info.kind === 'all');
+  if (info.kind === 'all') fitTomorrowFont(diEl, info.text);
   const showPlaces = S.settings.dismissal.showPlaces !== false;
   scr.classList.toggle('places-off', !showPlaces);
   const zones = dismissalZonesFor(now);
@@ -1062,6 +1272,8 @@ function renderSignal() {
 }
 function setSignal(lv) {
   if (!['g', 'y', 'r'].includes(lv)) return;
+  unlockAudio();
+  signalSound(lv);                       // 색을 바꿀 때마다 · 켜진 불을 다시 눌러도 같은 소리
   patchSettings(s => { s.signal.level = lv; }, 'signal');
   renderSignal();
 }
@@ -1182,19 +1394,23 @@ function paintClock() {
   if (hG) hG.setAttribute('transform', `rotate(${(h * 30).toFixed(2)} 300 300)`);
   if (mG) mG.setAttribute('transform', `rotate(${(m * 6).toFixed(2)} 300 300)`);
   if (sG) sG.setAttribute('transform', `rotate(${(s * 6).toFixed(2)} 300 300)`);
-  const mer = now.getHours() < 12 ? '오전' : '오후';
-  const h12 = now.getHours() % 12 || 12;
-  const sub = `${mer} ${h12}:${pad2(now.getMinutes())} · ${koDateFull(now)}`;
+  const tf = timeFmt();
+  const date = koDateFull(now);
   const subEl = $('#ckAnalogSub');
-  if (subEl && subEl.textContent !== sub) subEl.textContent = sub;
+  if (subEl && subEl.textContent !== date) subEl.textContent = date;   // 아날로그 아래는 날짜만
   const merEl = $('#ckMer');
-  if (merEl && merEl.textContent !== mer) merEl.textContent = mer;
-  const hms = `${pad2(h12)}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+  const mer = now.getHours() < 12 ? '오전' : '오후';
+  if (merEl) {
+    merEl.hidden = tf !== '12';
+    if (merEl.textContent !== mer) merEl.textContent = mer;
+  }
+  const hms = fmtHMS(now, tf);
   const hmsEl = $('#ckHms');
   if (hmsEl && hmsEl.textContent !== hms) hmsEl.textContent = hms;
   const dateEl = $('#ckDate');
-  const date = koDateFull(now);
   if (dateEl && dateEl.textContent !== date) dateEl.textContent = date;
+  const ckScr = $('#scr-clock');
+  if (ckScr) ckScr.classList.toggle('h12', tf === '12');
 }
 
 function enterClock() {
@@ -1251,6 +1467,7 @@ function bindEvents() {
     const b = e.target.closest('.dbtn[data-go]');
     if (!b) return;
     const go = b.dataset.go;
+    if (go === 'focus') { unlockAudio(); focusBell(); return; }   // 🛎 집중 — 화면 전환 없이 종소리만
     if (go === 'settings') { openSettings(); return; }
     if (go === 'auto') { showScreen('auto'); return; }
     if (go === 'class') {
@@ -1277,11 +1494,20 @@ function bindEvents() {
 
   // 검은 화면의 '화면 켜기'
   const wake = $('#clsWake');
-  const wakeGo = () => { showScreen(S.session.lastBright && S.session.lastBright !== 'class' ? S.session.lastBright : 'morning', { manual: true }); };
+  const wakeGo = () => {
+    // 수업 시간 중에는 화면을 켜도 아침 할 일 대신 — 왼쪽 시계 + 교시 배지, 오른쪽 ‘바르게 앉아 수업에 집중해요.’
+    if (classPeriodAt(new Date()) >= 0) { showScreen('morning', { manual: true }); return; }
+    showScreen(S.session.lastBright && S.session.lastBright !== 'class' ? S.session.lastBright : 'morning', { manual: true });
+  };
   wake.addEventListener('click', wakeGo);
   wake.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); wakeGo(); } });
 
   // 아침 화면 클릭 → 아무 일 없음 (Il)
+
+  // 점심 메뉴 바로 고치기
+  $('#luEdit').addEventListener('click', lunchEditOpen);
+  $('#luEdCancel').addEventListener('click', () => lunchEditClose(false));
+  $('#luEdSave').addEventListener('click', () => lunchEditClose(true));
 
   // 점심 카운트다운
   $('#luToggle').addEventListener('click', lunchToggle);
@@ -1351,7 +1577,14 @@ function bindEvents() {
   $('#tmStart').addEventListener('click', timerMainStart);
   $('#tmPause').addEventListener('click', timerMainPause);
   $('#tmReset').addEventListener('click', timerMainReset);
+  $('#swTimeReset').addEventListener('click', swTimeReset);
   $('#swLap').addEventListener('click', swLap);
+  $('#swLaps').addEventListener('click', e => {
+    const b = e.target.closest('.nm');
+    if (!b) return;
+    const i = Number(b.dataset.lapname);
+    if (Number.isFinite(i)) startLapRename(i);
+  });
 
   // 뽑기
   $('#pkTabs').addEventListener('click', e => {
@@ -1367,10 +1600,18 @@ function bindEvents() {
     const b = e.target.closest('button[data-gc]');
     if (!b) return;
     pickState.groupCount = Number(b.dataset.gc);
-    if (pickState.groups) makeGroups(); else paintPick();
+    pickState.groups = null;               // 모둠 수를 바꾸면 섞기 전까지 다시 ‘?’ 상태
+    paintPick();
   });
   $('#pkGroupGo').addEventListener('click', makeGroups);
   $('#pkPairGo').addEventListener('click', makePairs);
+  $('#pkOdd').addEventListener('click', e => {
+    const b = e.target.closest('button[data-odd]');
+    if (!b) return;
+    patchSettings(s => { s.pick.odd = Number(b.dataset.odd) === 3 ? 3 : 1; }, 'pick-odd');
+    pickState.pairs = null;                // 선택을 바꾸면 다시 ‘짝 섞기’ 전까지 ‘?’
+    paintPick();
+  });
 
   // 집중 신호등
   $$('.scr-signal .bay').forEach(b => b.addEventListener('click', () => setSignal(b.dataset.lv)));
@@ -1431,7 +1672,13 @@ function init() {
   updateWeather(false);
   loadMeal(mealCacheGet(isoDate(), `${S.settings.meal.officeCode || '-'}:${S.settings.meal.schoolCode || '-'}:${isoDate()}`) ? false : false);
   paintWeatherEls(weatherState());
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (current === 'dismissal') fitDismissalNames(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {
+    if (current === 'dismissal') {
+      const de = $('#diTomorrow');
+      if (de && $('#scr-dismissal').classList.contains('all-subj')) fitTomorrowFont(de, de.textContent);
+      fitDismissalNames();
+    }
+  });
 
   // 주기 작업
   setInterval(() => { autoTick(new Date()); }, 1000);
@@ -1449,16 +1696,21 @@ function init() {
     if (t - lastSlow > 200) {
       lastSlow = t;
       const now = new Date();
-      const hm = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
       paintGlobalDate(now);
       if (current === 'morning') {
-        if ($('#morClock').textContent !== hm) $('#morClock').textContent = hm;
-        const pl = phaseLabelAt(now);
-        if ($('#morPhase').textContent !== pl) $('#morPhase').textContent = pl;
+        const tf = timeFmt();
+        const focused = classPeriodAt(now) >= 0;
+        const mt = morningTasks(now);
+        if (focused !== lastMorningFocus || tf !== lastMorningFmt || isoDate(now) !== lastMorningDay || mt.autoMilk !== lastMorningMilk) {
+          renderMorning(now);
+        } else {
+          const hm = fmtHM(now, tf);
+          if ($('#morClock').textContent !== hm) $('#morClock').textContent = hm;
+          const pl = phaseLabelAt(now);
+          if ($('#morPhase').textContent !== pl) $('#morPhase').textContent = pl;
+        }
       } else if (current === 'break') {
         updateBreak(now);
-      } else if (current === 'dismissal') {
-        if ($('#diClock').textContent !== hm) $('#diClock').textContent = hm;
       }
     }
   };
@@ -1467,7 +1719,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=110').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=120').catch(() => {});
     });
   }
 }
@@ -1486,9 +1738,14 @@ window.CTV = {
     tab: setTimerTab, state: () => ({ ...tstate }),
     sw: { start: swStart, pause: swPause, reset: swReset, lap: swLap, state: () => ({ ...sw, ms: swElapsed(), laps: sw.laps.slice() }) },
   },
-  lunch: { toggle: lunchToggle, adjust: lunchAdjust, reset: lunchReset, state: () => ({ ...lstate }) },
-  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded },
+  lunch: { toggle: lunchToggle, adjust: lunchAdjust, reset: lunchReset, state: () => ({ ...lstate }), edit: lunchEditOpen, close: lunchEditClose, isEditing: () => lunchEdit },
+  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes },
   signal: { set: setSignal },
+  morning: { render: renderMorning, tasksAt: (d) => morningTasks(d ? new Date(d) : new Date()), classPeriodAt: (d) => classPeriodAt(d ? new Date(d) : new Date()) },
+  tomorrow: (d) => tomorrowInfo(d ? new Date(d) : new Date()),
+  timeFormat: timeFmt,
+  specialRoomAt,
+  audio: { tick: tickSound, signal: signalSound, focus: focusBell },
   cleaning: {
     state: () => ({ playing: music.playing, name: music.name, rounds: music.rounds, finished: music.finished, broken: music.broken, usingFile: music.usingFile, repeats: repeatCount(), edit: cleaningEdit, showZones: S.settings.cleaning.showZones !== false }),
     audio: () => music.audio, play: cleaningPlay, pause: cleaningPause, repeat: setRepeat,

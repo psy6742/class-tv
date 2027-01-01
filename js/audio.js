@@ -18,8 +18,19 @@ export function unlockAudio() {
 const N = {
   C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2, G4: 392.0, A4: 440.0, B4: 493.9,
   C5: 523.3, D5: 587.3, E5: 659.3, F5: 698.5, G5: 784.0, A5: 880.0, B5: 987.8,
-  C6: 1046.5, D6: 1174.7, E6: 1318.5, G6: 1568.0,
+  C6: 1046.5, D6: 1174.7, E6: 1318.5, G6: 1568.0, C7: 2093.0,
 };
+
+/** 소리를 낼 준비가 됐으면 바로, 잠겨 있으면 풀고 나서 재생 */
+function runSound(fn) {
+  const c = audioCtx();
+  if (!c) return false;
+  try {
+    if (c.state === 'running') { fn(c, c.currentTime + 0.02); return true; }
+    c.resume().then(() => { if (c.state === 'running') { try { fn(c, c.currentTime + 0.02); } catch (e) { /* 무시 */ } } }).catch(() => {});
+  } catch (e) { return false; }
+  return true;
+}
 
 function tone(c, freq, when, dur, peak = 0.22, type = 'sine') {
   const osc = c.createOscillator();
@@ -35,7 +46,7 @@ function tone(c, freq, when, dur, peak = 0.22, type = 'sine') {
 }
 
 /**
- * 부드러운 차임벨 — kind: 'end'(타이머) | 'break'(쉬는 시간 종료) | 'lunch'(식사 정리 종료)
+ * 차임벨 — kind: 'end'(타이머 완료 · 더 강렬) | 'break'(쉬는 시간 종료) | 'lunch'(식사 정리 종료) | 'move'(특별실 이동 5분 전 · 부드러운 알림)
  * 사용자 동작 없이 AudioContext가 잠겨 있으면 조용히 건너뛴다.
  */
 export function chime(kind = 'end') {
@@ -43,16 +54,75 @@ export function chime(kind = 'end') {
   if (!c || c.state !== 'running') return false;
   const t = c.currentTime + 0.03;
   const seqs = {
-    end:    [[N.E5, 0], [N.G5, 0.22], [N.C6, 0.44], [N.C6, 0.95], [N.G5, 1.17], [N.C6, 1.39]],
+    end:    [[N.G5, 0], [N.C6, 0.13], [N.E6, 0.26], [N.G6, 0.39], [N.G5, 0.72], [N.C6, 0.85], [N.E6, 0.98], [N.G6, 1.11], [N.C7, 1.26], [N.C7, 1.62]],
     break:  [[N.G5, 0], [N.E5, 0.24], [N.G5, 0.48], [N.C6, 0.72], [N.C6, 1.3]],
     lunch:  [[N.C6, 0], [N.A5, 0.22], [N.F5, 0.44], [N.G5, 0.66], [N.C6, 0.95]],
+    move:   [[N.E6, 0], [N.G6, 0.22], [N.C6, 0.44]],
   };
   const seq = seqs[kind] || seqs.end;
+  const strong = kind === 'end';
+  const soft = kind === 'move';
   seq.forEach(([f, dt], i) => {
-    tone(c, f, t + dt, 1.25, i === seq.length - 1 ? 0.24 : 0.17, 'sine');
-    tone(c, f * 2, t + dt, 0.7, 0.045, 'triangle');
+    const last = i === seq.length - 1;
+    if (soft) {
+      tone(c, f, t + dt, 0.9, 0.16, 'sine');
+      tone(c, f * 2, t + dt, 0.5, 0.04, 'triangle');
+      return;
+    }
+    tone(c, f, t + dt, 1.25, strong ? (last ? 0.32 : 0.22) : (last ? 0.24 : 0.17), 'sine');
+    tone(c, f * 2, t + dt, 0.7, strong ? 0.075 : 0.045, 'triangle');
+    if (strong) tone(c, f * 0.5, t + dt, 1.1, 0.06, 'triangle');
   });
   return true;
+}
+
+/** 타이머 끝나기 3·2·1초 전 — 또렷한 째깍째깍 */
+export function tickSound(secLeft = 1) {
+  return runSound((c, t) => {
+    const b = secLeft <= 1 ? 1.18 : 1;
+    // 째 — 높고 짧은 막대 소리
+    tone(c, 1760, t, 0.055, 0.3 * b, 'triangle');
+    tone(c, 1760, t, 0.045, 0.07 * b, 'square');
+    // 깍 — 조금 낮게
+    tone(c, 1174.7, t + 0.12, 0.07, 0.3 * b, 'triangle');
+    tone(c, 1174.7, t + 0.12, 0.055, 0.07 * b, 'square');
+  });
+}
+
+/** 집중 신호등 색 변경(재클릭 포함) — 조금 더 강렬하고 또렷한 효과음 */
+export function signalSound(lv = 'y') {
+  return runSound((c, t) => {
+    const bell = (f, dt, dur, peak) => {
+      tone(c, f, t + dt, dur, peak, 'sine');
+      tone(c, f * 2, t + dt, dur * 0.55, peak * 0.42, 'triangle');
+      tone(c, f * 3, t + dt, dur * 0.3, peak * 0.15, 'sine');
+    };
+    if (lv === 'g') {          // 초록 — 밝고 경쾌한 딩
+      bell(N.E6, 0, 0.5, 0.26); bell(N.G6, 0.1, 0.5, 0.26); bell(N.C7, 0.2, 0.85, 0.3);
+    } else if (lv === 'y') {   // 노랑 — 또렷한 딩동
+      bell(N.A5, 0, 0.55, 0.27); bell(N.E6, 0.16, 0.8, 0.3); bell(N.A5, 0.42, 0.6, 0.22);
+    } else {                   // 빨강 — 단호한 경보 2연타
+      for (const off of [0, 0.26]) {
+        tone(c, 880, t + off, 0.13, 0.24, 'square');
+        tone(c, 1174.7, t + off, 0.12, 0.2, 'triangle');
+        tone(c, 659.3, t + off + 0.13, 0.18, 0.3, 'sine');
+        tone(c, 1318.5, t + off + 0.13, 0.12, 0.2, 'triangle');
+      }
+    }
+  });
+}
+
+/** 도크 🛎 집중 — 짧고 강렬하고 또렷한 집중 종소리 (밝은 벨 2연타) */
+export function focusBell() {
+  return runSound((c, t) => {
+    const ding = (f, dt, peak) => {
+      tone(c, f, t + dt, 0.95, peak, 'sine');
+      tone(c, f * 2, t + dt, 0.5, peak * 0.42, 'triangle');
+      tone(c, f * 3, t + dt, 0.24, peak * 0.14, 'sine');
+    };
+    ding(N.E6, 0, 0.27); ding(N.C7, 0.03, 0.3);
+    ding(N.E6, 0.2, 0.26); ding(N.C7, 0.23, 0.32);
+  });
 }
 
 /* ───────── 내장 청소 멜로디 (직접 만든 경쾌한 짧은 가락 · 반복) ───────── */

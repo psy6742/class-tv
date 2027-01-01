@@ -109,7 +109,7 @@ export function normalizeTvPublic(input) {
   if (j.ok === false) return { ok: false, error: 'TV 공개 파일을 찾을 수 없어요' };
   const p = (j.tv && typeof j.tv === 'object') ? j.tv : (j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j);
   const kind = String(p.kind || j.kind || '');
-  const out = { ok: true, students: null, zones: null, timetable: null, tomorrowSubject: null, className: '', updatedAt: '' };
+  const out = { ok: true, students: null, zones: null, timetable: null, specialRooms: null, tomorrowSubject: null, className: '', updatedAt: '' };
 
   // 학생 (이름/번호)
   const st = p.students;
@@ -130,7 +130,16 @@ export function normalizeTvPublic(input) {
     if (!out.students.length) out.students = null;
   }
 
-  // 시간표 (요일별 과목)
+  // 특별실 (교시·요일별 — 비어 있으면 일반 교실)
+  const srFrom = {};
+  const putRoom = (day, idx, room) => {
+    const r = String(room == null ? '' : room).trim().slice(0, 8);
+    if (!day || !(idx >= 0 && idx < 6) || !r) return;
+    if (!srFrom[day]) srFrom[day] = ['', '', '', '', '', ''];
+    srFrom[day][idx] = r;
+  };
+
+  // 시간표 (요일별 과목) — 칸이 {subject, room} 객체면 과목과 특별실을 함께 읽는다
   const tt = p.timetable || p.subjects;
   if (tt && typeof tt === 'object' && !Array.isArray(tt)) {
     out.timetable = {};
@@ -138,8 +147,45 @@ export function normalizeTvPublic(input) {
       const key = DAY_ALIAS[String(k).toLowerCase()] || DAY_ALIAS[String(k)];
       if (!key) return;
       const arr = Array.isArray(tt[k]) ? tt[k] : [];
-      out.timetable[key] = Array.from({ length: 6 }, (_, i) => String(arr[i] == null ? '' : arr[i]).trim().slice(0, 12));
+      out.timetable[key] = Array.from({ length: 6 }, (_, i) => {
+        const cell = arr[i];
+        if (cell && typeof cell === 'object') {
+          const subj = String(cell.subject != null ? cell.subject : (cell.subj != null ? cell.subj : (cell.name != null ? cell.name : ''))).trim().slice(0, 12);
+          const room = cell.room != null ? cell.room : (cell.special != null ? cell.special : (cell.specialRoom != null ? cell.specialRoom : (cell.place != null ? cell.place : '')));
+          putRoom(key, i, room);
+          return subj;
+        }
+        return String(cell == null ? '' : cell).trim().slice(0, 12);
+      });
     });
+  }
+  // 특별실 키 (specialRooms · specialRoomsByDay · specialRoom · rooms)
+  const srRaw = p.specialRooms || p.specialRoomsByDay || p.specialRoomsByWeek || p.specialRoom || p.rooms;
+  if (srRaw && typeof srRaw === 'object') {
+    if (Array.isArray(srRaw)) {
+      if (srRaw.some(x => x && typeof x === 'object')) {
+        srRaw.forEach(x => {
+          if (!x || typeof x !== 'object') return;
+          const dk = dayKeyOfTv(x.day != null ? x.day : (x.요일 != null ? x.요일 : ''));
+          const pr = Number(x.period != null ? x.period : (x.교시 != null ? x.교시 : 0));
+          if (dk && pr >= 1 && pr <= 6) putRoom(dk, pr - 1, x.room != null ? x.room : (x.name != null ? x.name : (x.special != null ? x.special : x.place)));
+        });
+      } else {
+        DAYS.forEach(dk => srRaw.slice(0, 6).forEach((v, i) => putRoom(dk, i, v)));
+      }
+    } else {
+      Object.keys(srRaw).forEach(k => {
+        const dk = dayKeyOfTv(k);
+        if (!dk) return;
+        const v = srRaw[k];
+        if (Array.isArray(v)) v.slice(0, 6).forEach((cell, i) => putRoom(dk, i, cell && typeof cell === 'object' ? (cell.room != null ? cell.room : cell.name) : cell));
+        else if (v && typeof v === 'object') Object.keys(v).forEach(pk => { const n = Number(pk); if (n >= 1 && n <= 6) putRoom(dk, n - 1, v[pk] && typeof v[pk] === 'object' ? (v[pk].room != null ? v[pk].room : v[pk].name) : v[pk]); });
+      });
+    }
+  }
+  if (Object.keys(srFrom).length) {
+    out.specialRooms = {};
+    DAYS.forEach(dk => { out.specialRooms[dk] = srFrom[dk] || ['', '', '', '', '', '']; });
   }
 
   // 내일 과목
@@ -178,7 +224,7 @@ export function normalizeTvPublic(input) {
   out.className = String(p.className || p['class'] || '').trim().slice(0, 20);
   out.updatedAt = String(p.updatedAt || j.updatedAt || '').slice(0, 32);
   out.kind = kind;
-  const any = out.students || out.zones || out.zonesByDay || out.timetable || out.tomorrowSubject;
+  const any = out.students || out.zones || out.zonesByDay || out.timetable || out.specialRooms || out.tomorrowSubject;
   if (!any) return { ok: false, error: 'TV 공개 파일 형식이 아니에요 (시간표·하교 구역·이름/번호·내일 과목이 없어요)' };
   return out;
 }
@@ -259,6 +305,11 @@ export class SettingsUI {
         ${days.map(d => `<input class="st-in pr" data-p="schedule.timetable.${d[0]}.${i}" value="${esc(s.timetable[d[0]][i] || '')}" maxlength="8">`).join('')}
       </div>`;
     }
+    const sRooms = s.specialRooms || {};
+    let roomGrid = `<div class="st-grid7 st-grid-room"><span class="hd">교시</span>${days.map(d => `<span class="hd">${d[1]}요일</span>`).join('')}</div>`;
+    for (let i = 0; i < 6; i++) {
+      roomGrid += `<div class="st-grid7 st-grid-room"><span class="pd">${i + 1}교시</span>${days.map(d => `<input class="st-in pr room" data-p="schedule.specialRooms.${d[0]}.${i}" value="${esc(((sRooms[d[0]] || [])[i]) || '')}" maxlength="8" placeholder="일반 교실" aria-label="${d[1]}요일 ${i + 1}교시 특별실">`).join('')}</div>`;
+    }
     const order = (s.order || PHASES).map((ph, i) => `
       <div class="st-ord-item" data-ph="${ph}">
         <span class="nm">${i + 1}. ${PHASE_NAME[ph] || ph}</span>
@@ -270,9 +321,13 @@ export class SettingsUI {
       <div class="st-row"><span class="st-lab">자동 화면 전환</span>${this._sw('autoSwitch')}<span class="st-hint">시각표대로 화면이 저절로 바뀌어요</span></div>
       <div class="st-row"><span class="st-lab">자동 종소리</span>${this._sw('chime')}<button class="st-btn small" data-act="test-chime">🔔 들어 보기</button></div>
 
-      <div class="st-sec">등교 · 교시 시각 (24시간제)</div>
+      <div class="st-sec">등교 · 교시 시각 (입력은 24시간제 · 화면 표기는 ‘화면 · 테마’에서)</div>
       <div class="st-row"><span class="st-lab">등교 (아침 화면 시작)</span><input type="time" class="st-in st-time-in" data-p="schedule.dayStart" value="${esc(s.dayStart)}"></div>
       ${grid}
+
+      <div class="st-sec">특별실 이동 수업 <span class="st-hint">— 비어 있으면 일반 교실</span></div>
+      ${roomGrid}
+      <div class="st-hint">특별실을 적은 교시는 그 전 쉬는 시간에 ‘이동 준비하세요’, 수업 5분 전에는 ‘안전하게 이동하세요’ 알림으로 바뀌어요.</div>
 
       <div class="st-sec">점심 · 청소 · 하교</div>
       <div class="st-row"><span class="st-lab">점심 시간</span>
@@ -289,7 +344,7 @@ export class SettingsUI {
         <input type="time" class="st-in st-time-in" data-p="schedule.dismissal.start" value="${esc(s.dismissal.start)}"><span class="st-hint">~</span>
         <input type="time" class="st-in st-time-in" data-p="schedule.dismissal.end" value="${esc(s.dismissal.end)}">
       </div>
-      <div class="st-row"><span class="st-lab">내일 챙길 과목</span><input class="st-in grow" data-p="schedule.tomorrowSubject" value="${esc(s.tomorrowSubject || '')}" placeholder="비우면 내일 1교시 과목"></div>
+      <div class="st-row"><span class="st-lab">내일 챙길 과목</span><input class="st-in grow" data-p="schedule.tomorrowSubject" value="${esc(s.tomorrowSubject || '')}" placeholder="비우면 내일 전체 과목"><span class="st-hint">비워 두면 내일 시간표의 모든 과목을 보여 줘요</span></div>
 
       <div class="st-sec">자동 전환 순서</div>
       <div class="st-ord">${order}</div>
@@ -317,6 +372,8 @@ export class SettingsUI {
       <div class="st-row"><span class="st-lab">첫 줄</span><input class="st-in grow" data-p="breakTime.line1" value="${esc(d.breakTime.line1)}"></div>
       <div class="st-row"><span class="st-lab">둘째 줄</span><input class="st-in grow" data-p="breakTime.line2" value="${esc(d.breakTime.line2)}"></div>
       <div class="st-hint">{과목} 자리에 다음 교시 과목이 노란색으로 들어가요.</div>
+      <div class="st-row"><span class="st-lab">1교시 후 우유 급식</span>${this._sw('breakTime.milk')}<span class="st-hint">켜면 1교시 후 쉬는 시간에 ‘화장실 다녀와서 우유 마셔요.’와 우유 그림을 보여 줘요</span></div>
+      <div class="st-hint">2교시가 특별실 이동 수업인 날은 이동 준비 문구가 먼저 나오고, 그날 아침 할 일에 ‘우유 마시기’가 자동으로 붙어요 (이미 적어 두었으면 중복되지 않아요).</div>
 
       <div class="st-sec">집중 신호등 문구 <span class="st-hint">— [대괄호] 안은 노란색으로 강조</span></div>
       ${sigRow(0, '🟢', '자유')}
@@ -340,7 +397,6 @@ export class SettingsUI {
         <textarea class="st-in grow" data-p="dismissal.checks" data-type="lines" data-max="3" style="min-height:120px">${esc(d.dismissal.checks.join('\n'))}</textarea>
       </div>
       <div class="st-hint">한 줄에 하나씩 · 최대 3개</div>
-      <div class="st-row"><span class="st-lab">하교 장소 보이기</span>${this._sw('dismissal.showPlaces')}<span class="st-hint">끄면 하교 인사·내일 챙기기·체크리스트만 가운데에 크게 보여요</span></div>
 
       <div class="st-sec">한 줄 공지</div>
       <div class="st-row"><span class="st-lab">공지 문구</span><input class="st-in grow" data-p="notice" value="${esc(d.notice || '')}" placeholder="예: 내일 체육복 챙기기!"></div>`;
@@ -375,6 +431,7 @@ export class SettingsUI {
           <div class="st-daytabs" id="stDayTabs">${dayTabs}<button class="st-copyday" data-act="copy-day" title="이 요일의 하교 구역을 월~금 모두에 복사">월~금 모두에 복사</button></div>
           <div class="st-hint" style="margin-bottom:6px">요일마다 다르게 정할 수 있어요 — 지금 <b>${DAY_KO[day]}요일</b> 편집 중</div>
           ${zones}
+          <div class="st-row"><span class="st-lab">하교 장소 보이기</span>${this._sw('dismissal.showPlaces')}<span class="st-hint">끄면 하교 인사·내일 챙기기·체크리스트만 가운데에 크게 보여요</span></div>
         </div>
       </div>`;
   }
@@ -397,9 +454,11 @@ export class SettingsUI {
       <div class="st-hint">‘계절 자동’을 고른 뒤 확인용으로 계절을 바꿔 볼 수 있어요. ‘자동’으로 두면 이번 달 계절을 따라가요.</div>
 
       <div class="st-sec">화면 표시</div>
-      <div class="st-row"><span class="st-lab">청소 구역별 담당</span>${this._sw('cleaning.showZones')}<span class="st-hint">끄면 청소 순서 카드만 화면 정가운데에 보여요</span></div>
-      <div class="st-row"><span class="st-lab">하교 장소(정문·돌봄·늘봄·방과후)</span>${this._sw('dismissal.showPlaces')}<span class="st-hint">끄면 하교 인사·내일 챙기기·체크리스트만 가운데 정렬</span></div>
-      <div class="st-row"><span class="st-lab">날씨·미세먼지 배지</span>${this._sw('weather.show')}<span class="st-hint">하루 4화면(아침·쉬는 시간·점심·하교)의 우상단에 같은 자리로 보여요</span></div>`;
+      <div class="st-row"><span class="st-lab">시간 표기</span>
+        ${seg('clock.timeFormat', (d.clock && d.clock.timeFormat) || '24', [{ v: '24', l: '24시간제' }, { v: '12', l: '12시간제' }])}
+        <span class="st-hint">아침 시계·도구 시계 등 모든 시각 표시에 똑같이 적용돼요</span>
+      </div>
+      <div class="st-hint">날씨·미세먼지 배지는 하루 4화면(아침·쉬는 시간·점심·하교) 우상단에 항상 보여요. 청소 구역별 담당은 [멘트], 하교 장소는 [학생 · 하교]에서 바꿔요.</div>`;
   }
 
   /* ───── 불러오기 ───── */
@@ -408,7 +467,7 @@ export class SettingsUI {
     const has = tv.updatedAt || (this.draft.zones.some(z => z.members.length));
     const st = this.statusMsg.load;
     return `
-      <div class="st-sec">TV 공개 파일 <span class="st-hint">— 시간표 · 하교 구역 · 이름/번호 · 내일 과목 4가지만 담긴 파일</span></div>
+      <div class="st-sec">TV 공개 파일 <span class="st-hint">— 시간표 · 특별실 · 하교 구역 · 이름/번호 · 내일 과목만 담긴 파일</span></div>
       <div class="st-status info" id="tvStatus">${tv.updatedAt
         ? `지금 불러온 파일: ${esc(tv.className || '우리 반')} · ${esc(tv.updatedAt)}`
         : (has ? '기본 가상 예시 자료를 쓰고 있어요.' : '아직 불러온 파일이 없어요.')}</div>
@@ -436,7 +495,7 @@ export class SettingsUI {
         <button class="st-btn small" data-act="tv-fetch">가져오기</button>
         <span class="st-hint">Apps Script v5 스니펫의 action=tv 읽기 전용 주소</span>
       </div>
-      <div class="st-hint" style="margin-top:10px">시간표·하교 구역·이름/번호·내일 과목만 반영해요. 하교 구역은 요일별(월~금) 파일이면 요일마다 따로, 단일 목록이면 월~금 공통으로 들어가요. 학급일지의 다른 자료(연락처·상담·출결 등)는 읽지 않아요.</div>`;
+      <div class="st-hint" style="margin-top:10px">시간표·특별실·하교 구역·이름/번호·내일 과목만 반영해요. 하교 구역은 요일별(월~금) 파일이면 요일마다 따로, 단일 목록이면 월~금 공통으로 들어가요. 학급일지의 다른 자료(연락처·상담·출결 등)는 읽지 않아요.</div>`;
   }
 
   /* ───── 급식·날씨 ───── */
@@ -461,10 +520,9 @@ export class SettingsUI {
       <div class="st-hint">한 줄에 하나씩 · 최대 7개. 학교 코드를 넣으면 NEIS 오늘의 중식을 먼저 불러오고, 실패하면 이 수동 메뉴를 보여 줘요.</div>
 
       <div class="st-sec">날씨 · 미세먼지 배지</div>
-      <div class="st-row"><span class="st-lab">배지 보이기</span>${this._sw('weather.show')}</div>
       <div class="st-row"><span class="st-lab">동네 코드</span><input class="st-in" data-p="weather.code" value="${esc(w.code)}" style="width:200px"><span class="st-hint">예: 09230105 (답십리1동)</span></div>
       <div class="st-row"><span class="st-lab">중계 주소</span><input class="st-in grow" data-p="weather.url" value="${esc(w.url)}" placeholder="비우면 배지를 숨겨요"><button class="st-btn small" data-act="wx-refresh">지금 새로고침</button></div>
-      <div class="st-hint">같은 주소가 NEIS 급식 중계에도 쓰여요. 배지는 실패하면 조용히 숨겨져요.</div>`;
+      <div class="st-hint">같은 주소가 NEIS 급식 중계에도 쓰여요. 배지는 하루 4화면(아침·쉬는 시간·점심·하교) 우상단에 항상 보이고, 값이 없으면 조용히 숨겨져요.</div>`;
   }
 
   /* ───── 입력·클릭 처리 ───── */
@@ -556,6 +614,11 @@ export class SettingsUI {
   _applyTv(r, srcName) {
     const parts = [];
     if (r.timetable) { Object.keys(r.timetable).forEach(k => { this.draft.schedule.timetable[k] = r.timetable[k]; }); parts.push('시간표'); }
+    if (r.specialRooms) {
+      if (!this.draft.schedule.specialRooms) this.draft.schedule.specialRooms = {};
+      DAYS.forEach(dk => { if (r.specialRooms[dk]) this.draft.schedule.specialRooms[dk] = r.specialRooms[dk].slice(0, 6); });
+      parts.push('특별실');
+    }
     if (r.tomorrowSubject) { this.draft.schedule.tomorrowSubject = r.tomorrowSubject; parts.push('내일 과목'); }
     if (r.students) { this.draft.students = r.students; parts.push(`학생 ${r.students.length}명`); }
     if (r.zonesByDay) {

@@ -67,6 +67,25 @@ export function mealCacheGet(dateISO, key) {
   } catch (e) { /* 무시 */ }
   return null;
 }
+/* 오늘 점심 메뉴 직접 수정(점심 화면 ✏️ 메뉴 수정) — 날짜별 덮어쓰기 */
+const MEAL_OVERRIDE_KEY = 'class-tv:mealoverride';
+export function mealOverrideGet(dateISO) {
+  try {
+    const o = JSON.parse(localStorage.getItem(MEAL_OVERRIDE_KEY) || 'null');
+    if (o && o.date === dateISO && Array.isArray(o.dishes) && o.dishes.length) return o.dishes;
+  } catch (e) { /* 무시 */ }
+  return null;
+}
+export function mealOverrideSet(dateISO, dishes) {
+  try {
+    localStorage.setItem(MEAL_OVERRIDE_KEY, JSON.stringify({ date: dateISO, dishes: dishes.slice(0, 7) }));
+    return true;
+  } catch (e) { return false; }
+}
+export function mealOverrideClear() {
+  try { localStorage.removeItem(MEAL_OVERRIDE_KEY); } catch (e) { /* 무시 */ }
+}
+
 export function mealCacheSet(dateISO, key, data) {
   try {
     const o = JSON.parse(localStorage.getItem(MEAL_CACHE_KEY) || '{}');

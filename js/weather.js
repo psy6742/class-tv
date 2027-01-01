@@ -93,8 +93,6 @@ async function fetchWeather(settings) {
 
 /** 날씨 다시 불러오기 (강제 아님: 캐시 보여 주고 뒤에서 갱신) */
 export async function refreshWeather(settings, force = false) {
-  const cfg = settings.weather || {};
-  if (cfg.show === false) { w.state = null; emit(); return null; }
   if (!force && w.state && Date.now() - w.lastTry < 60 * 1000) return w.state;
   if (!w.state) {
     const c = readCache();

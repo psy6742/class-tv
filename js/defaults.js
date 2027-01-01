@@ -1,7 +1,7 @@
 /* defaults.js — 기본 설정값과 가상 예시 자료 (실제 학생·학교 정보 아님) */
 import { deepClone } from './util.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 export const STORAGE_KEY = 'class-tv:v1';
 
 /* 등원 대시보드·학급일지와 같은 날씨·미세먼지 중계 Worker (같은 사용자의 공개 Worker).
@@ -104,6 +104,8 @@ export function defaultSettings() {
         fri: ['국어', '수학', '체육', '미술', '음악', '창체'],
       },
       tomorrowSubject: '',
+      /* 교시·요일별 특별실 (비어 있으면 일반 교실) — 예: mon[1] = '과학실' */
+      specialRooms: { mon: ['', '', '', '', '', ''], tue: ['', '', '', '', '', ''], wed: ['', '', '', '', '', ''], thu: ['', '', '', '', '', ''], fri: ['', '', '', '', '', ''] },
       order: PHASES.slice(),
     },
     morning: {
@@ -113,6 +115,7 @@ export function defaultSettings() {
     breakTime: {
       line1: '화장실 다녀오고',
       line2: '‘{과목}’ 교과서 준비하세요',
+      milk: true,          // 1교시 후 쉬는 시간 우유 급식 문구·그림 (2교시가 특별실 이동이면 이동 준비가 먼저)
     },
     signal: {
       labels: ['자유롭게', '속닥속닥', '조용히!'],
@@ -141,6 +144,10 @@ export function defaultSettings() {
     },
     clock: {
       mode: 'analog',      // analog | digital
+      timeFormat: '24',    // '24' | '12' (아침 시계·도구 시계 등 모든 시각 표시)
+    },
+    pick: {
+      odd: 1,              // 홀수 명일 때: 1 = 1인 짝, 3 = 3인 짝
     },
     notice: '내일 체육복 챙기기!',
     students: SAMPLE_STUDENTS.slice(),
@@ -153,7 +160,6 @@ export function defaultSettings() {
       manual: ['현미밥', '콩나물국', '돼지고기불고기', '두부조림', '배추김치', '귤'],
     },
     weather: {
-      show: true,
       url: DEFAULT_WEATHER_PROXY,
       code: DEFAULT_WEATHER_CODE,
     },
@@ -235,8 +241,25 @@ export function normalizeSettings(raw) {
   if (!isObj(d.theme)) d.theme = { mode: 'basic', force: '' };
   if (!['basic', 'season'].includes(d.theme.mode)) d.theme.mode = 'basic';
   if (!['', ...SEASONS].includes(d.theme.force)) d.theme.force = '';
-  if (!isObj(d.clock)) d.clock = { mode: 'analog' };
+  if (!isObj(d.clock)) d.clock = { mode: 'analog', timeFormat: '24' };
   if (!['analog', 'digital'].includes(d.clock.mode)) d.clock.mode = 'analog';
+  if (!['24', '12'].includes(String(d.clock.timeFormat))) d.clock.timeFormat = '24';
+  d.clock.timeFormat = String(d.clock.timeFormat);
+  if (!isObj(d.pick)) d.pick = { odd: 1 };
+  d.pick.odd = Number(d.pick.odd) === 3 ? 3 : 1;
+  if (typeof d.breakTime.milk !== 'boolean') d.breakTime.milk = true;
+
+  /* 특별실 — 요일별 6칸 문자열로 정리 */
+  if (!isObj(d.schedule.specialRooms)) d.schedule.specialRooms = {};
+  const srRaw = d.schedule.specialRooms;
+  const sr = {};
+  DAYS.forEach(dk => {
+    const arr = Array.isArray(srRaw[dk]) ? srRaw[dk] : [];
+    sr[dk] = Array.from({ length: 6 }, (_, i) => String(arr[i] == null ? '' : arr[i]).trim().slice(0, 12));
+  });
+  d.schedule.specialRooms = sr;
+  // 날씨 배지는 항상 표시 — 예전 저장값의 weather.show 는 쓰지 않는다
+  if (d.weather && 'show' in d.weather) delete d.weather.show;
 
   if (!Array.isArray(d.meal.manual)) d.meal.manual = [];
   if (!['balloon', 'cat', 'popcorn', 'studio', 'db'].includes(d.noise.mode)) d.noise.mode = 'balloon';
