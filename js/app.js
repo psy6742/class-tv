@@ -1321,7 +1321,7 @@ function setGroupCount(n) {
 }
 
 /* 🏁 순서 정하기 — 🏃 우당탕탕 달리기 (race.html iframe 내장) — 왼쪽 세로 메뉴바를 그대로 두고 도구 화면으로 연다 */
-const UDANG_SRC = 'race.html?v=230';
+const UDANG_SRC = 'race.html?v=231';
 let udangLoaded = false;
 function udangFrame() { return $('#udangFrame'); }
 function udangApi() {
@@ -2859,7 +2859,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=230').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=231').catch(() => {});
     });
   }
 }

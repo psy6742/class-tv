@@ -1,19 +1,20 @@
 /* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다
+   v2.3.1: 🏃 우당탕탕 달리기 지인 수정본 교체(Race_code.html 104→112KB · race-bgm.mp3 675→822KB, 이미지 7장 동일) — 거리 20·30·50m(15·20·30초) · 고구마 방귀 부스터·두더지 장애물 · 삽질 뒤 흙 줄줄 · 중계 멘트·이름표 색 · 결승선 클로징 카메라 · START/FINISH 바닥 글자. class-tv 연동(명단·경기 시간 7종·‹ 한 명 뽑기·출전 명단 수정) 그대로.
    v2.3: 고화질 스프라이트 16종(동물 8·자동차 8 — 첨부 원본에서 추출, 자동차 8대 동일 기준 높이 480px) · 시상대 확대·큰 이름 알약 · 순서 정하기 선택 팝업(모둠 3종)·정중앙 · 룰렛 회전 중 ? · 타이머 마지막 3초 빠른 째깍+강렬 종료음 · 디지털 시계 날짜·초 강조 · 정글 드롭 사계절 바탕 · 체크 완료 동그라미 제거 · 중계 조사 자동 · 🏃 우당탕탕 달리기(race.html + art/* 8개 자산) 내장 — 기존 Race42 제거.
    v2.2: 동물 8종·자동차 8종 새 스프라이트(투명 트림) · 시상대 안착+모둠원 이름 카드 · 레일 내부 세로 세부 메뉴 · BGM 볼륨 복원 · 정글 드롭 ‹ 한 명 뽑기 · 정글 드롭 사계절 배경.
    v2.1: 순서 정하기 이식(guest-race.js — 동물 달리기·레이싱) · 🌴 정글 드롭(drop.js·drop-engine.js·css/drop.css·assets/drop PNG 3종) 추가.
    v2.0: 테마 변수(css/style.css) · 사계절 배경 · 순서 정하기 스프라이트 포함. */
-const VERSION = 'class-tv-v2.3';
+const VERSION = 'class-tv-v2.3.1';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=230',
-  './css/drop.css?v=230',
-  './js/app.js?v=230',
-  './js/guest-race.js?v=230',
-  './js/drop.js?v=230',
-  './js/drop-engine.js?v=230',
+  './css/style.css?v=231',
+  './css/drop.css?v=231',
+  './js/app.js?v=231',
+  './js/guest-race.js?v=231',
+  './js/drop.js?v=231',
+  './js/drop-engine.js?v=231',
   './js/util.js',
   './js/defaults.js',
   './js/store.js',
@@ -64,7 +65,7 @@ const ASSETS = [
   './assets/drop/raccoon.png',
   './assets/drop/monkey.png',
   './assets/drop/angry_monkey.png',
-  './race.html?v=230',
+  './race.html?v=231',
   './art/park.png',
   './art/runners.png',
   './art/special.png',

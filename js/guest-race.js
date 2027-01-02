@@ -24,17 +24,21 @@ const SPRITES = {
     { id: 'panda',   name: '판다',   kind: 'animal', tc: '#454B5A', tt: '#EEF0F5', ar: 0.840, img: SPRITE_DIR + 'animal-7-panda.webp' },
     { id: 'rabbit',  name: '토끼',   kind: 'animal', tc: '#E0809F', tt: '#FDEBF1', ar: 0.657, img: SPRITE_DIR + 'animal-8-rabbit.webp' }
   ],
+  /* v2.3.1 — 자동차 8대는 차체 가로폭을 480px 로 맞춘 같은 물리 배율(원본 1:1 종횡비 유지). hpx = 스프라이트 세로 픽셀
+     → 트랙·시상대에서 같은 배율(q × hpx)로 그려 폭은 경찰차·택시와 비슷, 스포츠카(365)가 가장 낮고 날렵, 소방차(614)·스쿨버스(562)·구급차(537)가 더 높고 듬직 */
   cars: [
-    { id: 'sport',     name: '보라 스포츠카', kind: 'car', tc: '#8B5CD6', tt: '#F0EAFB', ar: 1.354, img: SPRITE_DIR + 'car-1-sport.webp' },
-    { id: 'jeep',      name: '초록 지프',     kind: 'car', tc: '#5E9E4A', tt: '#E9F4E4', ar: 1.065, img: SPRITE_DIR + 'car-2-jeep.webp' },
-    { id: 'taxi',      name: '노란 택시',     kind: 'car', tc: '#D9A400', tt: '#FCF4D8', ar: 1.140, img: SPRITE_DIR + 'car-3-taxi.webp' },
-    { id: 'bus',       name: '노란 스쿨버스', kind: 'car', tc: '#E0A100', tt: '#FCF4D8', ar: 0.977, img: SPRITE_DIR + 'car-4-bus.webp' },
-    { id: 'police',    name: '파란 경찰차',   kind: 'car', tc: '#3D8BDB', tt: '#E6F0FB', ar: 1.033, img: SPRITE_DIR + 'car-5-police.webp' },
-    { id: 'fire',      name: '빨간 소방차',   kind: 'car', tc: '#E0453A', tt: '#FCE8E5', ar: 0.873, img: SPRITE_DIR + 'car-6-fire.webp' },
-    { id: 'ambulance', name: '구급차',       kind: 'car', tc: '#D94A5A', tt: '#FDEBED', ar: 0.927, img: SPRITE_DIR + 'car-7-ambulance.webp' },
-    { id: 'truck',     name: '하늘색 트럭',   kind: 'car', tc: '#3E9BE0', tt: '#E6F4FD', ar: 1.069, img: SPRITE_DIR + 'car-8-truck.webp' }
+    { id: 'sport',     name: '보라 스포츠카', kind: 'car', tc: '#8B5CD6', tt: '#F0EAFB', ar: 1.353, hpx: 365, img: SPRITE_DIR + 'car-1-sport.webp' },
+    { id: 'jeep',      name: '초록 지프',     kind: 'car', tc: '#5E9E4A', tt: '#E9F4E4', ar: 1.065, hpx: 477, img: SPRITE_DIR + 'car-2-jeep.webp' },
+    { id: 'taxi',      name: '노란 택시',     kind: 'car', tc: '#D9A400', tt: '#FCF4D8', ar: 1.141, hpx: 453, img: SPRITE_DIR + 'car-3-taxi.webp' },
+    { id: 'bus',       name: '노란 스쿨버스', kind: 'car', tc: '#E0A100', tt: '#FCF4D8', ar: 0.977, hpx: 562, img: SPRITE_DIR + 'car-4-bus.webp' },
+    { id: 'police',    name: '파란 경찰차',   kind: 'car', tc: '#3D8BDB', tt: '#E6F0FB', ar: 1.034, hpx: 477, img: SPRITE_DIR + 'car-5-police.webp' },
+    { id: 'fire',      name: '빨간 소방차',   kind: 'car', tc: '#E0453A', tt: '#FCE8E5', ar: 0.873, hpx: 614, img: SPRITE_DIR + 'car-6-fire.webp' },
+    { id: 'ambulance', name: '구급차',       kind: 'car', tc: '#D94A5A', tt: '#FDEBED', ar: 0.927, hpx: 537, img: SPRITE_DIR + 'car-7-ambulance.webp' },
+    { id: 'truck',     name: '하늘색 트럭',   kind: 'car', tc: '#3E9BE0', tt: '#E6F4FD', ar: 1.069, hpx: 490, img: SPRITE_DIR + 'car-8-truck.webp' }
   ]
 };
+/* v2.3.1 자동차 공통 기준 — 스프라이트 안 차체 가로폭 480px · 가장 높은 차(소방차) 614px */
+const CAR_BODY = 480, CAR_TALL = 614;
 SPRITES.all = SPRITES.animals.concat(SPRITES.cars);
 SPRITES.byId = {};
 SPRITES.all.forEach((c) => { SPRITES.byId[c.id] = c; });
@@ -282,10 +286,12 @@ export function initGuestRace(host = {}) {
     els.runners.classList.toggle('tight', laneW < 58);
     els.runners.classList.toggle('grp', S.mode !== 'person');
     const maxH = Math.min(lanesH * 0.21, 160);
+    /* v2.3.1 — 자동차 8대는 차체 가로폭 기준 공통 배율(폭 ≈ 레인 68% · 높이는 maxH 안). 동물은 기존처럼 레인 너비 기준 */
+    const carQ = Math.min((laneW * 0.68) / CAR_BODY, maxH / CAR_TALL);
     let maxSprH = 0;
     S.racers.forEach((r) => {
       const ch = charOf(r.charId);
-      const fromLane = (laneW * 0.76) / ch.ar;
+      const fromLane = ch.kind === 'car' ? carQ * ch.hpx : (laneW * 0.76) / ch.ar;
       r.sprH = Math.max(18, Math.min(fromLane, maxH));
       r.sprW = r.sprH * ch.ar;
       maxSprH = Math.max(maxSprH, r.sprH);
@@ -918,12 +924,17 @@ export function initGuestRace(host = {}) {
       if (byH < chByH) chByH = byH;
     });
     const cap = Math.max(64, Math.min(420, chByH));
+    /* v2.3.1 — 자동차 8대는 차체 가로폭 기준 공통 배율(열 너비 80% · 남는 높이 안)로 키워 폭은 서로 비슷, 높이는 차마다 자연스럽게
+       (보라 스포츠카가 가장 낮고 날렵 · 소방차·스쿨버스·구급차가 더 높게). 동물은 기존처럼 열 너비·높이 기준 */
+    const carQ = Math.min((colW * 0.80) / CAR_BODY, cap / CAR_TALL);
     cols.forEach((c) => {
       const ar = Number(c.dataset.ar) || 1;
-      /* 캐릭터·풍선·그루터기 크기는 자기 열 너비와 남는 높이 안에서 정해진다(가로가 넓은 자동차는 너비에 맞춰 조금 낮게) */
+      const sp = SPRITES.byId[c.dataset.char];
+      /* 풍선·그루터기 크기 기준(--ch)은 기존대로 열 너비·남는 높이 안에서 정한다 */
       const ch = Math.max(48, Math.min(cap, (colW * 0.97) / ar));
       c.style.setProperty('--ch', ch.toFixed(1) + 'px');
-      c.style.setProperty('--chh', ch.toFixed(1) + 'px');
+      const chh = sp && sp.kind === 'car' ? Math.max(48, Math.min(cap, carQ * sp.hpx)) : ch;
+      c.style.setProperty('--chh', chh.toFixed(1) + 'px');
       const rank = Number(c.dataset.rank) || 1;
       const f = Math.max(0.62, 1 - (rank - 1) * 0.045);
       c.style.setProperty('--sh', (ch * 0.44 * f).toFixed(1) + 'px');

@@ -2302,9 +2302,8 @@ body.theme-season .scr-clock .ck-hms .ck-ss{text-shadow:0 2px 0 rgba(0,0,0,.14);
 
 
 /* ───────── 🏃 우당탕탕 달리기 (race.html iframe 내장 — 순서 정하기, v2.3) ───────── */
-.scr-race42.scr-udang{background:#eae5d6 !important;overflow:hidden;}
-.scr-race42.scr-udang::before, .scr-race42.scr-udang::after{display:none !important;}
-.scr-udang .udang-frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#eae5d6;}
+#scr-race42.scr-udang{background:transparent !important;overflow:visible;}
+.scr-udang .udang-frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:transparent;}
 .scr-udang .ud-pop{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(16,24,48,.46);}
 .scr-udang .ud-pop[hidden]{display:none;}
 .scr-udang .ud-pop-card{width:1020px;max-width:calc(100% - 80px);max-height:calc(100% - 80px);display:flex;flex-direction:column;gap:10px;background:#fffdf6;border:3px solid #2b3a55;border-radius:26px;box-shadow:0 26px 60px -22px rgba(10,18,40,.55);padding:22px 26px 20px;}
@@ -2320,3 +2319,14 @@ body.theme-season .scr-clock .ck-hms .ck-ss{text-shadow:0 2px 0 rgba(0,0,0,.14);
 .scr-udang .ud-pop-foot{display:flex;align-items:center;justify-content:space-between;font-size:18px;color:#3b4d6b;}
 .scr-udang .ud-pop-foot button{padding:9px 18px;border-radius:999px;border:2px solid #bcd0ea;background:#fff;font-size:18px;font-weight:700;font-family:inherit;color:#2a4873;cursor:pointer;}
 .scr-udang .ud-pop-list .pk-empty{font-size:18px;color:#68798a;padding:18px;}
+
+/* ───────── v2.3.1 — 🏃 우당탕탕 달리기 바깥 바탕을 class-tv 테마에 맡긴다 ─────────
+   기본 파스텔 = body 테마 바탕(#F2F8FF) · 단색 무드 5종 = 그 테마 그라디언트(bg1→bg2→bg3)
+   사계절 = 정글 드롭과 같은 흐린 계절 사진(blur 11px) + 옅은 흰 베일. iframe 내부는 .embedded 로 투명. */
+body.theme-solid #scr-race42.scr-udang{background:linear-gradient(155deg,var(--bg1) 0%,var(--bg2) 52%,var(--bg3) 100%) !important;}
+body.theme-season[data-season="spring"] #scr-race42.scr-udang::before{background-image:url('../assets/seasons/spring.webp') !important;}
+body.theme-season[data-season="summer"] #scr-race42.scr-udang::before{background-image:url('../assets/seasons/summer.webp') !important;}
+body.theme-season[data-season="autumn"] #scr-race42.scr-udang::before{background-image:url('../assets/seasons/autumn.webp') !important;}
+body.theme-season[data-season="winter"] #scr-race42.scr-udang::before{background-image:url('../assets/seasons/winter.webp') !important;}
+body.theme-season #scr-race42.scr-udang::before{background-color:transparent !important;background-position:center !important;background-size:cover !important;background-repeat:no-repeat !important;filter:blur(11px) saturate(1.12) brightness(1.02);transform:scale(1.05);}
+body.theme-season #scr-race42.scr-udang::after{content:'';position:absolute;left:-152px;top:0;width:1600px;height:900px;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,.28) 100%);}
