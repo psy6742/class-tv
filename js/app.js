@@ -14,6 +14,7 @@ import { WritingPad } from './writing.js';
 import { SettingsUI } from './settings.js';
 import { RaceScreen, sampleScenarios as raceEngineSample } from './race.js';
 import { initRace42 } from './race42.js';
+import { initDropGame } from './drop.js';
 
 /* ══════════════ 0. 화면 맞춤(스케일) ══════════════ */
 function fit() {
@@ -30,14 +31,14 @@ const STEP_COLORS = ['var(--accent)', 'var(--accent-text)', 'var(--accent-2)', '
 const ZONE_COLORS = ['#2FBF97', '#51B2EC', '#F2A93B', '#EE7E9E'];
 const CHECK_COLORS = ['var(--accent)', 'var(--accent-text)', 'var(--accent-2)'];
 const GROUP_COLORS = ['#FF8FA9', '#54B4EE', '#35C39B', '#F2A93B', '#9B7BFF', '#EE7E9E'];
-const DISH_PLATES = ['#C99655', '#7FC46C', '#F0764A', '#E3BE6C', '#E8665A', '#FF9F1C', '#8B9DE8'];
-const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'race', 'dismissal', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock', 'race42'];
+const DISH_PLATES = ['var(--accent)', 'var(--accent-text)', 'var(--accent-2)', 'var(--accent)', 'var(--accent-text)', 'var(--accent-2)', 'var(--accent)'];
+const SCREEN_IDS = ['morning', 'break', 'lunch', 'class', 'cleaning', 'timer', 'pick', 'race', 'dismissal', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock', 'race42', 'drop'];
 const SCREEN_EL = {
   morning: 'scr-morning', break: 'scr-break', lunch: 'scr-lunch', 'class': 'scr-class', cleaning: 'scr-cleaning',
-  timer: 'scr-timer', pick: 'scr-pick', race: 'scr-race', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', scoreboard: 'scr-scoreboard', checklist: 'scr-checklist', writing: 'scr-writing', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock', race42: 'scr-race42',
+  timer: 'scr-timer', pick: 'scr-pick', race: 'scr-race', dismissal: 'scr-dismissal', signal: 'scr-signal', noise: 'scr-noise', scoreboard: 'scr-scoreboard', checklist: 'scr-checklist', writing: 'scr-writing', notice: 'scr-notice', chalk: 'scr-chalk', clock: 'scr-clock', race42: 'scr-race42', drop: 'scr-drop',
 };
 const DAY_SCREENS = ['morning', 'break', 'lunch', 'cleaning', 'dismissal'];
-const TOOL_SCREENS = ['timer', 'pick', 'race', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock', 'race42'];
+const TOOL_SCREENS = ['timer', 'pick', 'race', 'signal', 'noise', 'scoreboard', 'checklist', 'writing', 'notice', 'chalk', 'clock', 'race42', 'drop'];
 
 let current = 'morning';       // 지금 활성 화면 id (timer / stopwatch 모두 'timer')
 let meal = { dishes: [], source: 'none' };
@@ -51,7 +52,7 @@ const sw = { acc: 0, running: false, startAt: 0, laps: [] };
 /* 점심 카운트다운 */
 const lstate = { total: 20 * 60, base: 20 * 60, remain: 20 * 60, running: false, endAt: 0, done: false, inited: false };
 /* 뽑기 */
-const pickState = { current: null, excluded: new Set(), tab: 'one', groupCount: 4, groups: null, pairs: null, busy: false, studentsByNo: null };
+const pickState = { current: null, excluded: new Set(), pickedOne: new Set(), tab: 'one', groupCount: 4, groups: null, pairs: null, busy: false, studentsByNo: null };
 /* 청소 음악 — 저장소에 번들한 assets/cleaning-song.mp3 기본 2회 반복 */
 const music = { audio: null, blobUrl: '', name: '청소 노래', playing: false, startedOnce: false, melody: null, usingFile: true, rounds: 0, finished: false, broken: false };
 let cleaningEdit = false;
@@ -120,6 +121,7 @@ function showScreen(id, opts = {}) {
   // 떠나는 화면 정리
   if (prev === 'noise' && id !== 'noise' && noiseMeter) noiseMeter.close();
   if (prev === 'race42' && id !== 'race42' && race42) race42.leave();
+  if (prev === 'drop' && id !== 'drop' && dropGame) dropGame.leave();
   if (prev === 'race' && id !== 'race' && raceScreen) raceScreen.leave();
   if (prev === 'notice' && id !== 'notice') commitNoticeEdit();
   if (prev === 'lunch' && id !== 'lunch' && lunchEdit) lunchEditClose(false);
@@ -147,6 +149,7 @@ function showScreen(id, opts = {}) {
   else if (id === 'notice') renderNotice();
   else if (id === 'clock') enterClock();
   else if (id === 'race42') { syncRace42Roster(); if (race42) race42.enter(); }
+  else if (id === 'drop') { syncDropRoster(); if (dropGame) dropGame.enter(); }
   else if (id === 'chalk') { /* 칠판은 그대로 */ }
   syncAutoBtn();
 }
@@ -1175,16 +1178,18 @@ function paintPick() {
   const gGo = $('#pkGroupGo'), pGo = $('#pkPairGo');
   if (gGo) gGo.disabled = pickState.busy;
   if (pGo) pGo.disabled = pickState.busy;
-  $('#pkResetLabel').textContent = pickState.excluded.size ? `제외 초기화 (${pickState.excluded.size})` : '제외 초기화';
-  $('#pkReset').disabled = pickState.excluded.size === 0;
-  // 제외된 이름 — 한눈에 보이는 이름 칩
+  $('#pkResetLabel').textContent = pickState.pickedOne.size ? `제외 초기화 (${pickState.pickedOne.size})` : '제외 초기화';
+  $('#pkReset').disabled = pickState.pickedOne.size === 0;
+  // 제외된 이름 — 한눈에 보이는 이름 칩 (오늘 결석 / 이미 뽑힌 친구 두 줄로 분리)
   const map = new Map((S.settings.students || []).map(s => [s.no, s]));
   pickState.studentsByNo = map;
   const ex = Array.from(pickState.excluded).map(no => map.get(no)).filter(Boolean).sort((a, b) => a.no - b.no);
+  const pickEd = Array.from(pickState.pickedOne).map(no => map.get(no)).filter(Boolean).sort((a, b) => a.no - b.no);
   const exEl = $('#pkExcluded');
-  if (ex.length) {
+  if (ex.length || pickEd.length) {
     exEl.hidden = false;
-    exEl.innerHTML = `<span class="pk-exlab">오늘 결석 ${ex.length}명 · 눌러서 복원</span>` + ex.map(s => `<button class="pk-exchip" data-restoreno="${s.no}" title="누르면 복원"><b>${s.no}</b>${esc(s.name)}<span class="pk-exx">✕</span></button>`).join('');
+    exEl.innerHTML = (ex.length ? `<div class="pk-exrow"><span class="pk-exlab"><b>🙋 오늘 결석 ${ex.length}명</b> · 눌러서 복원</span>` + ex.map(s => `<button class="pk-exchip" data-restoreno="${s.no}" title="오늘 결석 — 누르면 복원"><b>${s.no}</b>${esc(s.name)}<span class="pk-exx">✕</span></button>`).join('') + '</div>' : '')
+      + (pickEd.length ? `<div class="pk-exrow"><span class="pk-exlab"><b>🎲 이미 뽑힌 친구 ${pickEd.length}명</b> · 눌러서 다시 넣기</span>` + pickEd.map(s => `<button class="pk-exchip picked" data-unpickno="${s.no}" title="이미 뽑힌 친구 — 누르면 다시 넣기"><b>${s.no}</b>${esc(s.name)}<span class="pk-exx">✕</span></button>`).join('') + '</div>' : '');
   } else {
     exEl.hidden = true;
     exEl.innerHTML = '';
@@ -1212,12 +1217,16 @@ function pickPool() {
   pickState.studentsByNo = new Map(st.map(s => [s.no, s]));
   return st.filter(s => !pickState.excluded.has(s.no));
 }
+/* 한 명 뽑기 전용 — 오늘 결석 + ‘이미 뽑힌 친구(임시)’만 뺀 명단. 절대 오늘 결석으로 들어가지 않는다 */
+function pickOnePool() {
+  return pickPool().filter(s => !pickState.pickedOne.has(s.no));
+}
 
 function pickOne(animate = true) {
   if (pickState.busy) return;
-  const pool = pickPool();
+  const pool = pickOnePool();
   if (!pool.length) {
-    toast(pickState.excluded.size ? '모두 뽑았어요 — 제외 초기화를 눌러 주세요' : '학생 목록이 비어 있어요');
+    toast(pickState.pickedOne.size ? '모두 뽑았어요 — 제외 초기화를 눌러 주세요' : '학생 목록이 비어 있어요');
     pickState.current = null;
     paintPick();
     return;
@@ -1247,8 +1256,8 @@ function pickSkip() {
   if (pickState.busy) return;
   const cur = pickState.current;
   if (!cur) return;
-  pickState.excluded.add(cur.no);
-  const pool = pickPool();
+  pickState.pickedOne.add(cur.no);              // 한 명 뽑기 안에서만 임시로 뺀다 (오늘 결석 아님!)
+  const pool = pickOnePool();
   if (!pool.length) {
     pickState.current = cur;
     paintPick();
@@ -1259,7 +1268,7 @@ function pickSkip() {
 }
 
 function pickResetExcluded() {
-  pickState.excluded.clear();
+  pickState.pickedOne.clear();
   paintPick();
 }
 
@@ -1284,6 +1293,27 @@ function openRace42() {
   if (!race42) return false;
   showScreen('race42', { manual: true });
   return true;
+}
+/* 🌴 정글 드롭 — 한 명 뽑기 → 순서 정하기 선택 팝업에서 연다 */
+function openDrop() {
+  if (!dropGame) return false;
+  showScreen('drop', { manual: true });
+  return true;
+}
+function syncDropRoster() {
+  if (!dropGame) return;
+  const pool = pickPool().slice().sort((a, b) => a.no - b.no);
+  dropGame.setPool(pool.map(s => ({ no: s.no, name: s.name, gender: s.gender || '' })));
+  dropGame.setBadge(pool.length);
+}
+function closeDrop() {
+  if (current !== 'drop') return false;
+  showScreen('pick', { manual: true, keepPick: true });
+  return true;
+}
+function toggleOrderChooser(show) {
+  const el = $('#pkOrderChooser');
+  if (el) el.hidden = show === undefined ? !el.hidden : !show;
 }
 function closeRace42() {
   if (current !== 'race42') return false;
@@ -1995,7 +2025,8 @@ function checkColsFor(n) {
   return 10;
 }
 function groupColsFor(n) {
-  if (n <= 2) return Math.max(1, n);
+  if (n <= 3) return Math.max(1, n);
+  if (n === 4) return 2;                      // v2.1: 4모둠은 2×2
   if (n <= 6) return 3;
   if (n <= 8) return 4;
   if (n <= 10) return 5;
@@ -2307,7 +2338,7 @@ function renderCheckReminders(force = false) {
 }
 
 /* ══════════════ 15. 설정 ══════════════ */
-let chalkboard = null, noiseMeter = null, settingsUI = null, scoreboard = null, writingPad = null, raceScreen = null, race42 = null;
+let chalkboard = null, noiseMeter = null, settingsUI = null, scoreboard = null, writingPad = null, raceScreen = null, race42 = null, dropGame = null;
 
 function openSettings() {
   settingsUI.open('schedule');
@@ -2328,7 +2359,7 @@ const settingsCallbacks = {
     updateWeather(false);
     loadMeal(true);
     renderCheckReminders(true);
-    { const ids = new Set((S.settings.students || []).map(x => x.no)); pickState.excluded.forEach(no => { if (!ids.has(no)) pickState.excluded.delete(no); }); saveExcluded(); invalidatePickResults(); }
+    { const ids = new Set((S.settings.students || []).map(x => x.no)); pickState.excluded.forEach(no => { if (!ids.has(no)) pickState.excluded.delete(no); }); pickState.pickedOne.forEach(no => { if (!ids.has(no)) pickState.pickedOne.delete(no); }); saveExcluded(); invalidatePickResults(); }
     if (current === 'break') updateBreak(new Date(), true);
     else if (current === 'pick') enterPick(false);
     else if (current === 'clock') enterClock();
@@ -2498,17 +2529,27 @@ function bindEvents() {
   const abList = $('#pkAbsentList');
   if (abList) abList.addEventListener('click', e => { const b = e.target.closest('[data-abno]'); if (b) toggleExcluded(Number(b.dataset.abno)); });
   const pkEx = $('#pkExcluded');
-  if (pkEx) pkEx.addEventListener('click', e => { const b = e.target.closest('[data-restoreno]'); if (b) toggleExcluded(Number(b.dataset.restoreno)); });
+  if (pkEx) pkEx.addEventListener('click', e => {
+    const un = e.target.closest('[data-unpickno]');
+    if (un) { pickState.pickedOne.delete(Number(un.dataset.unpickno)); paintPick(); return; }
+    const b = e.target.closest('[data-restoreno]'); if (b) toggleExcluded(Number(b.dataset.restoreno));
+  });
   // 모둠 수 — 스테퍼 (모둠 수 − 4 ＋ · 2~8모둠)
   $$('#pkCountBar .pk-sbtn').forEach(b => b.addEventListener('click', () => {
     setGroupCount(pickState.groupCount + (b.id === 'pkCountPlus' ? 1 : -1));
   }));
   $('#pkRaceGo').addEventListener('click', openRaceFromPick);
   const r42go = $('#pkRace42Go');
-  if (r42go) r42go.addEventListener('click', openRace42);
+  if (r42go) r42go.addEventListener('click', () => toggleOrderChooser(true));
+  const chooser = $('#pkOrderChooser');
+  if (chooser) {
+    const chx = $('#pkChooserClose'); if (chx) chx.addEventListener('click', () => toggleOrderChooser(false));
+    const chRace = $('#pkChooseRace42'); if (chRace) chRace.addEventListener('click', () => { toggleOrderChooser(false); openRace42(); });
+    const chDrop = $('#pkChooseDrop'); if (chDrop) chDrop.addEventListener('click', () => { toggleOrderChooser(false); openDrop(); });
+  }
   const r42back = $('#race42Back');
   if (r42back) r42back.addEventListener('click', closeRace42);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const p = $('#pkAbsent'); if (p && !p.hidden) { p.hidden = true; return; } closeRace42(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const p = $('#pkAbsent'); if (p && !p.hidden) { p.hidden = true; return; } const ch = $('#pkOrderChooser'); if (ch && !ch.hidden) { ch.hidden = true; return; } closeRace42(); if (current === 'drop') closeDrop(); } });
   $('#pkGroupGo').addEventListener('click', makeGroups);
   $('#pkPairGo').addEventListener('click', makePairs);
   $('#pkOdd').addEventListener('click', e => {
@@ -2616,6 +2657,17 @@ function init() {
     onRosterDelete: (name) => { onRace42RosterDelete(name); toast(`${name} — 오늘 결석으로 제외했어요`); },
     onRosterBulk: (names) => { onRace42RosterBulk(names); toast('명단에 맞춰 오늘 결석을 정리했어요'); },
   });
+  dropGame = initDropGame({
+    onToast: (m) => toast(m),
+    onWinner: (ball) => {
+      const st = (S.settings.students || []).find(s => s.no === ball.no || s.name === ball.name);
+      if (st) { pickState.current = st; pickState.tab = 'one'; }
+    },
+    getPool: () => {
+      const pool = pickPool().slice().sort((a, b) => a.no - b.no).map(s => ({ no: s.no, name: s.name, gender: s.gender || '' }));
+      return { pool, badge: `🌴 정글 드롭 · ${pool.length}명` };
+    },
+  });
   settingsUI = new SettingsUI(settingsCallbacks);
 
   bindEvents();
@@ -2689,7 +2741,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=200').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=210').catch(() => {});
     });
   }
 }
@@ -2714,12 +2766,20 @@ window.CTV = {
     clean: { state: () => ({ ...clean, done: clean.done.slice() }), toggle: cleanToggle, pill: cleanPillClick, only: cleanOnlyToggle, reset: cleanReset, render: renderLunchClean },
   },
   pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode, groupCount: setGroupCount, openRace: openRaceFromPick, setNoAnim: (v) => { pickState.noAnim = !!v; }, isBusy: () => !!pickState.busy,
-    excluded: () => Array.from(pickState.excluded).sort((a, b) => a - b), toggleExcluded, resetExcluded, buildGroups: buildGroupsNow },
+    excluded: () => Array.from(pickState.excluded).sort((a, b) => a - b), toggleExcluded, resetExcluded, buildGroups: buildGroupsNow,
+    pickedOne: () => Array.from(pickState.pickedOne).sort((a, b) => a - b), resetPickedOne: () => { pickState.pickedOne.clear(); paintPick(); } },
   race42: {
     open: openRace42, close: closeRace42, isOpen: () => current === 'race42', state: () => (race42 ? race42.state() : null),
     reload: () => syncRace42Roster(), duration: (s) => race42 && race42.setDuration(s), getDuration: () => (race42 ? race42.getDuration() : null),
     leave: () => race42 && race42.leave(), enter: () => race42 && race42.enter(),
   },
+  drop: {
+    open: openDrop, close: closeDrop, isOpen: () => current === 'drop', state: () => (dropGame ? dropGame.state() : null),
+    start: () => dropGame && dropGame.start(), reset: () => dropGame && dropGame.reset(),
+    speed: (v) => dropGame && dropGame.setSpeed(v), sound: (v) => dropGame && dropGame.setSound(v),
+    enter: () => dropGame && dropGame.enter(), leave: () => dropGame && dropGame.leave(),
+  },
+  chooser: { toggle: toggleOrderChooser, isOpen: () => { const el = $('#pkOrderChooser'); return !!(el && !el.hidden); } },
   race: {
     state: () => (raceScreen ? raceScreen.state() : null),
     enter: () => showScreen('race', { manual: true }),
@@ -2733,6 +2793,7 @@ window.CTV = {
     back: () => raceScreen && raceScreen.backToPick(),
     closeResult: () => raceScreen && raceScreen.hideResult(),
     sample: (n, count) => raceEngineSample(n, count),
+    guestSample: (n, count) => (raceScreen && raceScreen.guest ? raceScreen.guest.sampleScenarios(n, count) : null),
     screen: () => raceScreen,
   },
   scoreboard: {

@@ -2,15 +2,16 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#E7F4FF">
 <title>교실 화면</title>
-<meta name="app-version" content="2.0.0">
+<meta name="app-version" content="2.1.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=200">
-<link rel="stylesheet" href="css/race42.css?v=200">
+<link rel="stylesheet" href="css/style.css?v=210">
+  <link rel="stylesheet" href="css/drop.css?v=210">
+<link rel="stylesheet" href="css/race42.css?v=210">
 </head>
 <body data-screen="morning">
 <div id="stage">
@@ -285,9 +286,17 @@
         <button class="bbtn again" id="pkAgain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg><span id="pkAgainLabel">뽑기</span></button>
         <button class="bbtn skip" id="pkSkip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7.5" r="4"/><path d="M2 21v-1.5A5.5 5.5 0 0 1 7.5 14h3A5.5 5.5 0 0 1 16 19.5V21"/><path d="M17 10.5h5.5"/></svg>제외하고 뽑기</button>
         <button class="bbtn ghost" id="pkReset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3"/><polyline points="3,4 3,9.5 8.5,9.5"/></svg><span id="pkResetLabel">제외 초기화</span></button>
-        <button class="bbtn race42" id="pkRace42Go" title="난장판 달리기로 순서 정하기"><span class="pk-em">🏁</span>순서 정하기</button>
+        <button class="bbtn race42" id="pkRace42Go" title="순서 정하기 — 난장판 달리기 · 정글 드롭"><span class="pk-em">🏁</span>순서 정하기</button>
       </div>
       <div class="pk-excluded" id="pkExcluded" hidden></div>
+      <!-- 한 명 뽑기 → 🏁 순서 정하기 선택 팝업 -->
+      <div class="pk-chooser" id="pkOrderChooser" hidden role="dialog" aria-label="순서 정하기 게임 선택">
+        <div class="pk-chooser-head"><span class="em">🏁</span><b>순서 정하기</b><span class="pk-chooser-sub">오늘 결석 제외한 친구들로 열려요</span><button class="pk-chooser-x" id="pkChooserClose" aria-label="닫기">✕</button></div>
+        <div class="pk-chooser-btns">
+          <button class="pk-choose race" id="pkChooseRace42" type="button"><span class="em">🏃</span><b>난장판 달리기</b><small>장애물을 넘고 달려서 1등 정하기</small></button>
+          <button class="pk-choose drop" id="pkChooseDrop" type="button"><span class="em">🌴</span><b>정글 드롭</b><small>정글 코스를 굴러 내려가는 공 낙하</small></button>
+        </div>
+      </div>
     </div>
 
     <div class="pk-panel" data-ppanel="group" hidden>
@@ -313,7 +322,7 @@
     <div class="pk-panel" data-ppanel="pair" hidden>
       <div class="pk-bar">
         <span class="pk-lab">짝 만들기</span>
-        <div class="pk-odd"><span class="pk-lab sub">홀수</span>
+        <div class="pk-odd"><span class="pk-lab sub">홀수일 때</span>
           <div class="pk-oddtog" id="pkOdd">
             <button data-odd="1" class="on">1인 짝</button><button data-odd="3">3인 짝</button>
           </div>
@@ -334,7 +343,7 @@
   <section class="screen scr-race" id="scr-race">
     <div class="rc-top">
       <button class="rc-back" id="rcBack" title="모둠 뽑기로 돌아가기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>모둠 뽑기</button>
-      <div class="rc-title"><span class="rc-em">🏁</span>순서 정하기</div>
+      <div class="rc-title"><span class="rc-em">🏁</span>순서 정하기(동물·레이싱·룰렛)</div>
       <div class="rc-right">
         <div class="rc-themes" id="rcThemes">
           <button data-theme="animals" class="on"><span class="rc-em">🐾</span>동물 달리기</button>
@@ -342,6 +351,38 @@
           <button data-theme="roulette"><span class="rc-em">🎡</span>룰렛</button>
         </div>
         <button class="rc-sound" id="rcSound" aria-pressed="true" title="효과음 켜기·끄기">🔊</button>
+      </div>
+    </div>
+
+    <!-- 🏁 모둠 순서 이식 레이스 — 🐾 동물 달리기 · 🏎️ 레이싱 (지인 코드 이식) -->
+    <div class="rc-guest" id="rcGuest" hidden>
+      <div class="pk-arena pk-arena-race" id="gRaceArena">
+        <div class="pk-arena-top" id="gArenaTop">
+          <span class="pk-arena-badge" id="gArenaBadge">🐾 모둠 순서 · 동물 달리기</span>
+          <div class="pk-live" id="gLive"><span class="live-dot"></span><span class="live-lbl">LIVE</span><span class="live-sep">│</span><span class="live-txt" id="gLiveTxt">출발을 기다리는 중!</span></div>
+        </div>
+        <div class="pk-track" id="gTrack">
+          <div class="pk-lanes" id="gLanes">
+            <div class="pk-world" id="gWorld" aria-hidden="true"></div>
+            <div class="pk-speedfx" id="gSpeedFx" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <canvas class="pk-race-fx" id="gRaceFx"></canvas>
+            <div class="pk-runners" id="gRunners"></div>
+          </div>
+          <div class="pk-ruler" id="gRuler" aria-hidden="true"><div class="pk-rworld" id="gRulerWorld"></div></div>
+        </div>
+        <div class="pk-count" id="gCountdown" hidden></div>
+        <canvas class="pk-fx" id="gFx"></canvas>
+        <div class="pk-result" id="gResult" hidden></div>
+      </div>
+      <div class="pk-bottom">
+        <div class="pk-bottom-l">
+          <div class="pk-say" id="gSay">📣 출발 버튼을 누르면 레이스가 시작돼요!</div>
+          <div class="pk-ranks" id="gRanks"></div>
+        </div>
+        <div class="pk-bottom-r">
+          <button class="btn primary big" id="gGo">🏁 출발!</button>
+          <button class="btn ghost big" id="gAgain" disabled>🔄 다시 뽑기</button>
+        </div>
       </div>
     </div>
 
@@ -671,26 +712,26 @@
 
   <!-- 🏫 하루 팝업 -->
   <div class="screenpop daypop" id="dayPop" hidden>
-    <button data-scr="morning">☀️ 아침 시간</button>
-    <button data-scr="break">🛎 쉬는 시간</button>
-    <button data-scr="lunch">🍚 점심 시간</button>
-    <button data-scr="cleaning">🧹 청소 시간</button>
-    <button data-scr="dismissal">🏠 하교 시간</button>
+    <button data-scr="morning"><span class="sp-em">☀️</span><span class="sp-lb">아침 시간</span></button>
+    <button data-scr="break"><span class="sp-em">🛎</span><span class="sp-lb">쉬는 시간</span></button>
+    <button data-scr="lunch"><span class="sp-em">🍚</span><span class="sp-lb">점심 시간</span></button>
+    <button data-scr="cleaning"><span class="sp-em">🧹</span><span class="sp-lb">청소 시간</span></button>
+    <button data-scr="dismissal"><span class="sp-em">🏠</span><span class="sp-lb">하교 시간</span></button>
   </div>
 
   <!-- 🖥 도구 팝업 -->
   <div class="screenpop toolpop" id="toolPop" hidden>
-    <button data-scr="timer">⏳ 타이머</button>
-    <button data-scr="stopwatch">⏱️ 스톱워치</button>
-    <button data-scr="clock">🕰 시계</button>
-    <button data-scr="pick">🎲 차례</button>
-    <button data-scr="signal">🚥 신호등</button>
-    <button data-scr="noise">🔊 소음</button>
-    <button data-scr="scoreboard">🪧 점수판</button>
-    <button data-scr="checklist">✅ 체크</button>
-    <button data-scr="writing">📝 글씨</button>
-    <button data-scr="chalk">👩‍🏫 칠판</button>
-    <button data-scr="notice">📢 공지</button>
+    <button data-scr="timer"><span class="sp-em">⏳</span><span class="sp-lb">타이머</span></button>
+    <button data-scr="stopwatch"><span class="sp-em">⏱️</span><span class="sp-lb">스톱워치</span></button>
+    <button data-scr="clock"><span class="sp-em">🕰</span><span class="sp-lb">시계</span></button>
+    <button data-scr="pick"><span class="sp-em">🎲</span><span class="sp-lb">차례</span></button>
+    <button data-scr="signal"><span class="sp-em">🚥</span><span class="sp-lb">신호등</span></button>
+    <button data-scr="noise"><span class="sp-em">🔊</span><span class="sp-lb">소음</span></button>
+    <button data-scr="scoreboard"><span class="sp-em">🪧</span><span class="sp-lb">점수판</span></button>
+    <button data-scr="checklist"><span class="sp-em">✅</span><span class="sp-lb">체크</span></button>
+    <button data-scr="writing"><span class="sp-em">📝</span><span class="sp-lb">글씨</span></button>
+    <button data-scr="chalk"><span class="sp-em">👩‍🏫</span><span class="sp-lb">칠판</span></button>
+    <button data-scr="notice"><span class="sp-em">📢</span><span class="sp-lb">공지</span></button>
   </div>
 
   <!-- ═══════════ 🏁 순서 정하기 — 한 명 뽑기 → Race42 내장 (난장판 달리기 V42) ═══════════ -->
@@ -705,7 +746,7 @@
 <div id=tools><button id=pause hidden>Ⅱ 일시정지</button><button id=resetRace hidden>⌂ 처음으로</button><button id=sound>♫ 소리 켜짐</button><span id=picker><button id=pickMusic aria-expanded="false" aria-controls="tracks">노래선택 ▼</button><span id=tracks role=group aria-label="노래선택"><button id=songOne aria-pressed=true title="The Great Chase">심플1</button><button id=songThree aria-pressed=false>심플2</button><button id=songTwo aria-pressed=false>가사1</button></span></span></div>
 <dialog id=ask aria-label="처음으로 돌아갈까요? 이번 경기를 종료합니다. 참가자 명단은 그대로 유지돼요."><button id=exitRace>처음으로</button><button id=cancelExit autofocus>취소</button></dialog>
 <img alt="전국놀이자랑" id=clubLogo src="assets/race42/club-logo.png"><div id=lobby><div id=hero><b></b><h1><span>난장판</span><br>달리기!</h1></div>
-<section class=panel id=reg><header><h2>참가자 등록</h2><button id=reloadRoster type=button title="class-tv 학생 명단(오늘 결석 제외)을 다시 불러와요">↻ 명단 다시 불러오기</button><strong id=num></strong></header><label>게임 제목 <small>(선택)</small><input id="gameName" maxlength="40" placeholder="예) 보드게임 선택 순서"></label>
+<section class=panel id=reg><header><h2>참가자 등록</h2><strong id=num></strong></header><label>게임 제목 <small>(선택)</small><input id="gameName" maxlength="40" placeholder="예) 보드게임 선택 순서"></label>
 <div id=quick><button id=five type=button>5명</button><button id=ten type=button>10명</button><button id=twenty type=button>20명</button><button id=thirty type=button>30명</button><button type=button id=autoNumber>번호 자동입력</button></div>
 <footer><button id=add>＋ 한 명 추가</button><button id=minusOne>－ 한 명 줄이기</button><button id=batch>명단 붙여넣기</button></footer><div id=rows></div><div id="timeRow" role="group" aria-label="경기 시간"><span class="tlab">⏱ 경기 시간</span><button type=button data-dur="10">10초</button><button type=button data-dur="15">15초</button><button type=button data-dur="20">20초</button><button type=button data-dur="30" class="on" aria-pressed="true">30초</button><button type=button data-dur="45">45초</button><button type=button data-dur="60">60초</button></div>
 <button class=primary id=start>경기 시작　▶</button><center><small id=hint>약 1분 · 최대 30명 · 빈칸은 제외해요</small></center></section></div>
@@ -716,13 +757,51 @@
 
   </section>
 
+  <!-- ═══════════ 🌴 정글 드롭 (한 명 뽑기 → 🏁 순서 정하기 선택) ═══════════ -->
+  <section class="screen scr-drop" id="scr-drop" aria-label="정글 드롭">
+    <div class="dr-layout">
+      <aside class="dr-map" aria-label="전체맵">
+        <div class="dr-map-head"><span class="dr-map-ico">🗺️</span><span>전체맵</span></div>
+        <div class="dr-map-wrap" id="drMapWrap"><canvas id="drMap"></canvas></div>
+      </aside>
+      <section class="dr-play" id="drPlay">
+        <canvas id="drCanvas"></canvas>
+        <div class="dr-top">
+          <span class="dr-badge" id="drBadge">🌴 정글 드롭 · 0명</span>
+          <div class="dr-live"><span class="live-dot"></span><span class="live-lbl">LIVE</span><span class="live-sep">│</span><span class="live-txt" id="drLiveTxt">시작하기를 누르면 정글 드롭이 시작돼요!</span></div>
+        </div>
+        <div class="dr-empty" id="drEmpty" hidden>🙋 출전할 학생이 없어요<br>오늘 결석 제외를 확인해 주세요</div>
+      </section>
+      <aside class="dr-rank" aria-label="순위">
+        <div class="dr-rank-head">
+          <span class="dr-rank-title">🏆 순위</span>
+          <span class="dr-rank-cnt" id="drRankCnt">0명</span>
+          <button class="dr-result-btn" id="drResultBtn" type="button">결과 보기</button>
+        </div>
+        <ol class="dr-rank-list" id="drRankList"></ol>
+      </aside>
+    </div>
+    <div class="dr-ctrl">
+      <button class="dr-c-btn primary" id="drStart" type="button">▶ 시작하기</button>
+      <button class="dr-c-btn" id="drReset" type="button">↻ 초기화</button>
+      <div class="dr-seg" id="drSpeed" aria-label="배속">
+        <button data-dspeed="1" class="on" type="button">1x</button>
+        <button data-dspeed="1.5" type="button">1.5x</button>
+        <button data-dspeed="2" type="button">2x</button>
+      </div>
+      <button class="dr-c-btn" id="drSound" type="button">🔊 소리 ON</button>
+    </div>
+    <div class="dr-result" id="drResult" hidden></div>
+  </section>
+
   <div class="toast" id="toast" hidden></div>
 
-  <!-- 설정 창 -->
-  <div id="settingsModal" class="modal" hidden></div>
 </div>
 
+<!-- 설정 창 — 무대(#stage) 바깥에 두어 화면 크기와 상관없이 항상 보이는 영역 안에 맞춘다 -->
+<div id="settingsModal" class="modal" hidden></div>
+
 <script src="js/vendor/three.min.js"></script>
-<script type="module" src="js/app.js?v=200"></script>
+<script type="module" src="js/app.js?v=210"></script>
 </body>
 </html>

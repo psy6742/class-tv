@@ -8,7 +8,8 @@
    · 🎡 룰렛: 낮의 놀이공원 — 왼쪽 영역 가운데 원판(아래 잘림 0) · 모둠 이름만(동물 그림 없음) · 모둠 수에 따라 글씨 크기 자동
      · LIVE 알약 없음 · 오른쪽 ‘순서’ 보드에 학생 이름까지 즉시 표시 (별도 결과 모달 없음) */
 import { $, $$, esc, clamp } from './util.js';
-import { raceStartSound, rouletteTickSound, rouletteWinSound, raceFanfare } from './audio.js';
+import { raceStartSound, rouletteTickSound, rouletteWinSound, raceFanfare, setGameSound } from './audio.js';
+import { initGuestRace } from './guest-race.js';
 
 const STORE_KEY = 'class-tv:race';
 
@@ -264,8 +265,10 @@ export class RaceScreen {
     this._lastLive = '';
     this._race = null;
     this._marks = null;
+    this.guest = initGuestRace({});
     this._loadState();
     this._bind();
+    setGameSound(this.soundOn);
   }
 
   _loadState() {
@@ -291,11 +294,18 @@ export class RaceScreen {
     }));
     this.n = this.groups.length;
     this._syncThemeUI();
-    this.reset(true);
+    if (this.theme === 'roulette') { this.guest.leave(); this.reset(true); }
+    else { this._enterGuest(); }
+  }
+  _enterGuest() {
+    this.guest.setTheme(this.theme === 'cars' ? 'car' : 'race');
+    this.guest.enter(this.groups.map(g => g.names));
+    this._setPhase('idle');
   }
   leave() {
     this._stopRace();
     this._stopSpin();
+    this.guest.leave();
     $('#rcResult').hidden = true;
     $('#scr-race').classList.remove('showing-result');
   }
@@ -317,23 +327,28 @@ export class RaceScreen {
       soundBtn.classList.toggle('off', !this.soundOn);
       soundBtn.setAttribute('aria-pressed', this.soundOn ? 'true' : 'false');
     }
-    const bg = $('#rcBg');
-    if (bg) bg.style.backgroundImage = `url("${BG_FILE[this.theme]}")`;
     const isR = this.theme === 'roulette';
-    $('#rcWheelBox').hidden = !isR;
-    $('#rcBoard').hidden = !isR;
-    $('#rcRunners').hidden = isR;
-    $('#rcTrackCv').style.display = isR ? 'none' : 'block';
-    $('#rcGo').hidden = isR;
-    $('#rcAgainLabel').textContent = isR ? '처음부터' : '다시 뽑기';
+    const gEl = $('#rcGuest'); if (gEl) gEl.hidden = isR;
+    const stEl = $('#rcStageBox'); if (stEl) stEl.hidden = !isR;
+    const btEl = $('#rcBottom'); if (btEl) btEl.hidden = !isR;
+    if (!isR) { $('#rcResult').hidden = true; scr.classList.remove('showing-result'); return; }
+    const bg = $('#rcBg');
+    if (bg) bg.style.backgroundImage = `url("${BG_FILE.roulette}")`;
+    $('#rcWheelBox').hidden = false;
+    $('#rcBoard').hidden = false;
+    $('#rcRunners').hidden = true;
+    $('#rcTrackCv').style.display = 'none';
+    $('#rcGo').hidden = true;
+    $('#rcAgainLabel').textContent = '처음부터';
     const badge = $('#rcBadgeText');
     if (badge) badge.textContent = `${this.n}개 모둠 · ${THEME_NAME[this.theme]}`;
     const bEm = $('#rcBadge .rc-em');
-    if (bEm) bEm.textContent = this.theme === 'roulette' ? '🎡' : '🏁';
+    if (bEm) bEm.textContent = '🎡';
   }
 
   /* ───────── 처음 상태로 ───────── */
   reset(rebuild = true) {
+    if (this.theme !== 'roulette') { this.guest.reset(); this._setPhase('idle'); return; }
     this._stopRace();
     this._stopSpin();
     $('#rcResult').hidden = true;
@@ -409,6 +424,8 @@ export class RaceScreen {
   /* ───────── 🏁 출발! ───────── */
   start() {
     if (this.theme === 'roulette') return false;
+    return this.guest.start();
+    /* v1.9 이전 엔진 (아래는 더 이상 쓰지 않음) */
     if (this.phase === 'run') return false;
     if (this.phase === 'done') this.reset(false);
     if (!this.racers.length) this._buildRacers();
@@ -881,6 +898,7 @@ export class RaceScreen {
     $('#rcSound').addEventListener('click', () => {
       this.soundOn = !this.soundOn;
       this._saveState();
+      setGameSound(this.soundOn);
       this._syncThemeUI();
     });
     $('#rcGo').addEventListener('click', () => this.start());
@@ -901,16 +919,25 @@ export class RaceScreen {
     if (!THEMES.includes(t) || t === this.theme) return;
     this.theme = t;
     this._saveState();
-    this._syncThemeUI();
+    this._stopRace();
+    this._stopSpin();
     this._leadIdx = -2;
-    this.reset(true);
+    if (t === 'roulette') {
+      this.guest.leave();
+      this._syncThemeUI();
+      this.reset(true);
+    } else {
+      this._syncThemeUI();
+      this._enterGuest();
+    }
   }
 
   /* ───────── 테스트·디버그용 ───────── */
   state() {
     const race = this._race;
+    const gs = (this.theme !== 'roulette' && this.guest) ? this.guest.state() : null;
     return {
-      theme: this.theme, phase: this.phase, n: this.n,
+      theme: this.theme, phase: gs ? (gs.status === 'running' ? 'run' : gs.status === 'countdown' ? 'countdown' : gs.status === 'done' ? 'done' : 'idle') : this.phase, n: this.n, guest: gs,
       groups: (this.groups || []).map(g => ({ label: g.label, color: g.color, names: g.names.slice() })),
       racers: this.racers.map(r => ({ i: r.i, name: r.name, p: +r.p.toFixed(4), finished: r.finished, rank: r.rank, y: r.y, x0: r.x0, scale: r.scale, laneIdx: r.li })),
       order: this._rankingNow().map(r => r.i),

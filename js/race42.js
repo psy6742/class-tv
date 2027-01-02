@@ -127,7 +127,7 @@ tuneButtons.forEach((button,index)=>button.onclick=()=>{
  playMusic()
 })
 sound.onclick=()=>{intro.muted=bg.muted=muted=!muted;sound.dataset.muted=muted;sound.textContent=muted?'♫ 소리 꺼짐':'♫ 소리 켜짐';playMusic()}
-pause.onclick=()=>{stop=!stop;pause.dataset.paused=stop;pause.textContent=stop?'▶ 계속하기':'Ⅱ 일시정지';if(stop){bg.pause();audio.suspend()}else{last=performance.now();audio.resume();playMusic()}}
+pause.onclick=()=>{stop=!stop;pause.dataset.paused=stop;pause.textContent=stop?'▶ 계속하기':'Ⅱ 일시정지';if(stop){racePauseAt=performance.now();bg.pause();audio.suspend()}else{if(racePauseAt){racePausedAcc+=performance.now()-racePauseAt;racePauseAt=0}last=performance.now();audio.resume();playMusic()}}
 let resumeAfter=false
 resetRace.onclick=()=>{resumeAfter=!stop;if(!stop)pause.click();ask.showModal()}
 cancelExit.onclick=()=>ask.close()
@@ -221,6 +221,7 @@ function begin(){
  for(const a of A)Object.assign(a,{pace:0,gear:0,shiftAt:0,front:0,rally:0,rallyPower:0,restUntil:0})
  gustIndex=0;gust=null;viewLeft=-2.65-.17*(Math.ceil(A.length/6)-1);panV=0;zoom=1;slots=[]
  rank=A.slice();plans=[];particles=[];lastNote=-5;done=0;t=-3;stop=false;mode=1;pause.dataset.paused=false;pause.textContent='Ⅱ 일시정지';lobby.hidden=result.hidden=news.hidden=true;race.hidden=pause.hidden=resetRace.hidden=false;last=performance.now()
+ raceStartReal=last;racePausedAcc=0;racePauseAt=0;raceDeadline=max(2.5,raceSeconds-1.5);podiumDelay=cl((raceSeconds-raceDeadline)*1000,400,2300);for(const a of A)a.wall=0;T_est=0
  let events=shuffle(['bike','drink','oil','cake'].flatMap((k,i)=>Array([12,10,6,4,2][i]).fill(k)))
  moles=[13,19,25,32,46].map(d=>({when:d+rand()*.9,hit:new Set}))
  looseBirds=[];course=[];spills=[];flights=[];bars=[5.42,10.42].map(x=>({x,down:Array(6).fill(null)}))
@@ -285,9 +286,9 @@ function drawSheet(){
  type((i+1)+'위',x+57,y+20,21,cream,72,'center',true)
  g.fillStyle='#'+a.c.toString(16).padStart(6,'0');g.beginPath();g.roundRect(x+115,y+7,14,26,6);g.fill()
  type(a.n,x+145,y+20,26,plum,col-315,'left')
- type((a.goal/raceRate).toFixed(3)+'초',x+col-29,y+20,24,plum,137,'right',true)
+ type((a.wall||0).toFixed(3)+'초',x+col-29,y+20,24,plum,137,'right',true)
  })
- sheetCanvas.setAttribute('aria-label',gameTitle+' 최종 순위 '+rank.map((a,i)=>(i+1)+'위 '+a.n+' '+(a.goal/raceRate).toFixed(3)+'초').join(', '))
+ sheetCanvas.setAttribute('aria-label',gameTitle+' 최종 순위 '+rank.map((a,i)=>(i+1)+'위 '+a.n+' '+(a.wall||0).toFixed(3)+'초').join(', '))
 }
 addEventListener('resize',()=>{if(mode===2)drawSheet()})
 save.onclick=()=>{
@@ -295,7 +296,7 @@ save.onclick=()=>{
  link.download=gameTitle.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'_순위표.png'
  link.href=sheetCanvas.toDataURL('image/png');document.body.append(link);link.click();link.remove()
 }
-csvSave.onclick=()=>{let l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['﻿선택 순서,이름,기록(초)\n'+rank.map((a,i)=>[i+1,'"'+a.n.replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"',(a.goal/raceRate).toFixed(3)].join(',')).join('\n')],{type:'text/csv'}));l.download='난장판_달리기.csv';l.click()}
+csvSave.onclick=()=>{let l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['﻿선택 순서,이름,기록(초)\n'+rank.map((a,i)=>[i+1,'"'+a.n.replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"',(a.wall||0).toFixed(3)].join(',')).join('\n')],{type:'text/csv'}));l.download='난장판_달리기.csv';l.click()}
 const titles={dig:'삽을 주웠다!',bike:'자전거 발견!',jump:'트램펄린 점프!',drink:'한 모금에 두 배속!',bird:'다친 새를 돌봐요',banana:'바나나 땄다!',oil:'기름병 발견!',cake:'케이크 한 입!',gas:'고구마 한 입!',trip:'앗, 발이 걸렸다!',hook:'갈고리 발사!'}
 const durations={wind:1.12,dig:.82,pit:1.36,bike:3.2,jump:2.36,drink:2.8,bird:4.6,oil:1.75,banana:2.6,cake:4.45,gas:3.2,trip:1.04,hook:2.45,storm:1.88,fall:1.36,hop:.93}
 let looseBirds=[]
@@ -787,10 +788,10 @@ function tick(dt){
  for(let j=0;j<6;j++)if(!slots[col*6+j]&&abs(a.z-(j+.5)/6)<closest){closest=abs(a.z-(j+.5)/6);row=j}
  slots[col*6+row]=true;a.endZ=(row+.5)/6;a.extra=2.31-col*.445
  a.coast=max(.85,2*a.extra/cl(a.v,.94,1.54))
- a.goal=t-dt*(a.x-finish)/max(.0001,a.x-old);a.x=finish;fx('goal');done++;if(done==1)tell('🏆 '+a.n+'　첫 번째 골인!',4);if(done==A.length){endTime=t;endRealAt=performance.now()}}
+ a.goal=t-dt*(a.x-finish)/max(.0001,a.x-old);a.x=finish;a.wall=max(.05,raceWall());fx('goal');done++;if(done==1)tell('🏆 '+a.n+'　첫 번째 골인!',4);if(done==A.length){endTime=t;endRealAt=performance.now()}}
  }
  rank=A.slice().sort((a,b)=>a.goal&&b.goal?a.goal-b.goal:b.x-a.x)
- updateCamera(dt);if(done==A.length&&performance.now()-endRealAt>2300)podium()
+ updateCamera(dt);if(done==A.length&&performance.now()-endRealAt>podiumDelay&&raceWall()>=raceSeconds-.25)podium()
 }
 let endTime, endRealAt=0
 function bicycle(c,turn=0){c=0x00d4bf;
@@ -1710,9 +1711,30 @@ function syncData(attr,n){
  attr.needsUpdate=true
 }
 let last=performance.now()
-let raceSeconds=30, raceRate=2   // v2.0: 경기 시간(초) — 기본 30초, 60초면 원래 길이(rate=1)와 같다
-function setRaceSeconds(sec){const ok=[10,15,20,30,45,60];raceSeconds=ok.includes(Number(sec))?Number(sec):30;raceRate=60/raceSeconds;try{localStorage.setItem('class-tv:race42dur',String(raceSeconds))}catch(e){};[...document.querySelectorAll('#timeRow [data-dur]')].forEach(b=>{const on=Number(b.dataset.dur)===raceSeconds;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))});try{hint.textContent=(raceSeconds>=60?'약 1분':'약 '+raceSeconds+'초')+' · 최대 30명 · 빈칸은 제외해요'}catch(e){}}
-try{const saved=Number(localStorage.getItem('class-tv:race42dur'));if([10,15,20,30,45,60].includes(saved))raceSeconds=saved;raceRate=60/raceSeconds}catch(e){}
+let raceSeconds=30, raceRate=2   // v2.1: 경기 시간(초) — 실제 벽시계가 선택한 초에 맞춰 결승하도록 속도를 피드백 조절
+let raceStartReal=0, racePausedAcc=0, racePauseAt=0, raceDeadline=28.5, podiumDelay=1500, T_est=0
+function raceWall(){const nw=racePauseAt||performance.now();return (nw-raceStartReal-racePausedAcc)/1000}
+function forceFinishAll(elapsed){
+ const rest=A.filter(a=>!a.goal).sort((a,b)=>b.x-a.x||a.i-b.i)
+ if(!rest.length)return
+ let k=0
+ for(const a of rest){
+  a.finishZ=a.z
+  let col=Math.floor(done/6),row=0,closest=Infinity
+  for(let j=0;j<6;j++)if(!slots[col*6+j]&&abs(a.z-(j+.5)/6)<closest){closest=abs(a.z-(j+.5)/6);row=j}
+  slots[col*6+row]=true;a.endZ=(row+.5)/6;a.extra=2.31-col*.445
+a.coast=.85
+  a.goal=t+.0001*(k+1);a.x=finish
+  a.wall=max(.1,elapsed-.03*(rest.length-1-k))
+  done++;k++
+  fx('goal')
+  if(done===1)tell('🏆 '+a.n+'　첫 번째 골인!',4)
+ }
+ if(done===A.length){endTime=t;endRealAt=performance.now()}
+ rank=A.slice().sort((a,b)=>a.goal&&b.goal?a.goal-b.goal:b.x-a.x)
+}
+function setRaceSeconds(sec){const ok=[10,15,20,30,45,60];raceSeconds=ok.includes(Number(sec))?Number(sec):30;raceRate=60/raceSeconds;try{raceRate=Math.max(raceRate,1)}catch(e){};try{localStorage.setItem('class-tv:race42dur',String(raceSeconds))}catch(e){};raceDeadline=max(2.5,raceSeconds-1.5);podiumDelay=cl((raceSeconds-raceDeadline)*1000,400,2300);[...document.querySelectorAll('#timeRow [data-dur]')].forEach(b=>{const on=Number(b.dataset.dur)===raceSeconds;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))});try{hint.textContent=(raceSeconds>=60?'약 1분':'약 '+raceSeconds+'초')+' · 최대 30명 · 빈칸은 제외해요'}catch(e){}}
+try{const saved=Number(localStorage.getItem('class-tv:race42dur'));if([10,15,20,30,45,60].includes(saved))raceSeconds=saved;raceRate=60/raceSeconds;raceDeadline=max(2.5,raceSeconds-1.5);podiumDelay=cl((raceSeconds-raceDeadline)*1000,400,2300)}catch(e){}
 function frame(now){requestAnimationFrame(frame);let dt=min(.2,(now-last)/1000);last=now
  if(!active){last=now;return}
  if(mode===1&&!stop&&now>qualityCooldown&&pixelBudget>690000&&world.width*world.height>690000){
@@ -1723,8 +1745,28 @@ function frame(now){requestAnimationFrame(frame);let dt=min(.2,(now-last)/1000);
    slowFrames=0;qualityCooldown=now+2500
   }
  }
- if(!stop&&mode!=2){if(mode==1)while(dt>0.0000001&&mode==1){let q=min(dt,1/75);tick(q*(t<0?1:raceRate));dt-=q}
- for(const m of batches)m.count=0;ctx.clearRect(0,0,W,H)
+ if(!stop&&mode!=2){
+  if(mode==1){
+   /* v2.1 — 선택한 초(10~60초)에 맞춰 실제로 결승하도록: 남은 시뮬레이션 시간 / 남은 벽시계 시간 으로 속도를 매 프레임 조절 + 시간 되면 남은 선수 전원 결승 처리 */
+   const elapsed=raceWall()
+   if(t>1.2&&A.length&&rank.length&&rank[0]&&done<A.length){
+    let prog=0
+    for(const a of A)prog+=a.goal?1:cl(a.x/finish)
+    prog/=max(1,A.length)
+    if(prog>0.02){
+     const inst=t/prog
+     T_est=T_est?T_est*.86+inst*.14:inst
+     const remSim=max(0,T_est*(1-prog))
+     const remWall=max(.2,raceDeadline-elapsed-.35)
+     const want=cl(remSim/remWall*1.08,.5,24)
+     raceRate=raceRate*.8+want*.2
+    }
+   }
+   let dts=dt
+   while(dts>0.0000001&&mode==1){let q=min(dts,1/75);tick(q*(t<0?1:raceRate));dts-=q}
+   if(mode==1&&elapsed>=raceDeadline&&done<A.length)forceFinishAll(elapsed)
+  }
+  for(const m of batches)m.count=0;ctx.clearRect(0,0,W,H)
  scene.background=null;if(!mode)drawHome(now/1000);else drawRace()
  for(const m of batches)if(m.count){syncData(m.instanceMatrix,m.count);syncData(m.instanceColor,m.count)}
  printRace()}
@@ -1769,7 +1811,7 @@ requestAnimationFrame(()=>{if(active)onRootResize();root.classList.add('ready')}
     document.querySelectorAll('#scr-race42 dialog[open]').forEach(d => { try { d.close(); } catch (e) {} });
   }
   function state() {
-    return { active, mode, phase: mode === 0 ? 'lobby' : (mode === 1 ? 'race' : 'result'), raceSeconds, raceRate,
+    return { active, mode, phase: mode === 0 ? 'lobby' : (mode === 1 ? 'race' : 'result'), raceSeconds, raceRate, deadline: raceDeadline, elapsedWall: mode === 1 ? +raceWall().toFixed(2) : 0, sinceEnd: Math.round(performance.now()-endRealAt), podiumDelay,
       names: list().filter(a => a.n).map(a => a.n), rows: rows.children.length,
       t, done, total: A.length, timeRow: [...document.querySelectorAll('#timeRow [data-dur]')].map(b => ({ sec: Number(b.dataset.dur), on: b.classList.contains('on') })),
       resultVisible: !document.getElementById('result').hidden, lobbyVisible: !document.getElementById('lobby').hidden };

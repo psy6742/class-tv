@@ -112,6 +112,7 @@ export class WritingPad {
     this.cellHangs = [];
     this._hangKey = '';
     this._hangLeft = { dot: 0, comma: 0, qmark: 0, excl: 0 };
+    this._hangGeom = {};
 
     this.cols = WR_COLS;
     this.shapeColor = 'red';
@@ -449,26 +450,30 @@ export class WritingPad {
     }
   }
 
-  /* 줄 끝에 붙이는 문장부호(.,!?) — 격자 오른쪽 밖(공책 여백)에 그린다 */
+  /* 줄 끝에 붙이는 문장부호(.,!?) — v2.1: 공책 오른쪽 테두리 바로 바깥, 그 줄의 기준선 높이에 흰 배지 정가운데로 */
   _renderHangs() {
     const hEl = this.hangsEl;
     if (!hEl) return;
     const hangs = this.cellHangs || [];
     const G = this.geom;
+    const geom = this._hangGeom || {};
     const key = hangs.map(h => `${h.row}:${h.kind}:${h.ch}`).join('|')
       + '#' + G.cell + '#' + G.w
-      + '#' + ['dot', 'comma', 'qmark', 'excl'].map(k => (this._hangLeft[k] || 0).toFixed(1)).join(',');
+      + '#' + ['dot', 'comma', 'qmark', 'excl'].map(k => (geom[k] ? geom[k].w.toFixed(1) + 'x' + geom[k].h.toFixed(1) : '')).join(',');
     if (key === this._hangKey) return;
     this._hangKey = key;
+    const BORDER = 16;        // 격자 시작 → 공책 바깥 오른쪽 테두리 (패딩 4 + 테두리 4, 양쪽)
+    const GAP_OUT = 6;        // 공책 테두리 바깥으로 띄우는 간격
     const byRow = new Map();
     hEl.innerHTML = hangs.map(h => {
+      const g = geom[h.kind] || { w: G.cell * 0.5, h: G.cell * 0.5 };
       const k = byRow.get(h.row) || 0;
       byRow.set(h.row, k + 1);
-      const base = this._hangLeft[h.kind] != null ? this._hangLeft[h.kind] : G.w;
-      const step = (h.kind === 'qmark' || h.kind === 'excl') ? G.cell * 0.44 : G.cell * 0.2;
-      const left = base + k * step;
-      const top = h.row * (G.cell + G.gap);
-      return `<span class="wr-hang punct p-${h.kind}" data-hrow="${h.row}" data-hkind="${h.kind}" style="left:${left.toFixed(1)}px;top:${top}px"><i class="wr-hang-bg">${h.ch}</i></span>`;
+      const left = G.w + BORDER + GAP_OUT + k * (g.w + 5);
+      const fy = PUNCT_POS[h.kind] ? PUNCT_POS[h.kind][1] : 0.5;
+      const cy = h.row * (G.cell + G.gap) + G.cell * fy;
+      const top = cy - g.h / 2;
+      return `<span class="wr-hang punct p-${h.kind}" data-hrow="${h.row}" data-hkind="${h.kind}" style="left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${g.w.toFixed(1)}px;height:${g.h.toFixed(1)}px"><i class="wr-hang-bg"><span class="wr-hang-ch">${h.ch}</span></i></span>`;
     }).join('');
   }
 
@@ -513,12 +518,18 @@ export class WritingPad {
         const dy = (fy - 0.5) * cell - offY;
         this.grid.style.setProperty('--wr-p-' + kind + '-x', (dx / this.fontSize).toFixed(4) + 'em');
         this.grid.style.setProperty('--wr-p-' + kind + '-y', (dy / this.fontSize).toFixed(4) + 'em');
-        // v2.0 줄 끝 붙임 위치 — 문장부호가 공책 오른쪽 테두리 '바깥'으로 완전히 나가도록:
-        //   공책 오른쪽 바깥 테두리(격자 origin 기준 = 격자폭 + 8(좌우 패딩·테두리) + 46(여백칸)) + 5px 에서 잉크 왼쪽 끝이 시작
-        const halfInk = ((m.actualBoundingBoxRight || 0) + (m.actualBoundingBoxLeft || 0)) / 2 * k;
-        // '?' '!' 는 글리프 잉크가 칸 가운데라 배지 왼쪽이 테두리 안으로 파고들지 않게 조금 더 바깥으로 (칸 크기에 비례)
-        const outShift = (kind === 'qmark' || kind === 'excl') ? cell * 0.21 : cell * 0.02;
-        this._hangLeft[kind] = this.geom.w + 8 + HANG_EXTRA + 5 + halfInk + outShift - fx * cell;
+        // v2.1 줄 끝 배지 — 배지 정가운데에 문장부호 잉크가 오도록 배지 크기·잉크 보정값을 잰다
+        const inkW = ((m.actualBoundingBoxRight || 0) + (m.actualBoundingBoxLeft || 0)) * k;
+        const inkH = ((m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0)) * k;
+        const small = (kind === 'dot' || kind === 'comma');
+        const hw = small ? Math.max(0.46 * cell, inkW + 0.30 * cell) : Math.max(0.54 * cell, inkW + 0.26 * cell);
+        const hh = small ? Math.max(0.24 * cell, inkH + 0.12 * cell) : Math.max(0.74 * cell, inkH + 0.16 * cell);
+        this._hangGeom[kind] = { w: hw, h: hh };
+        if (this.hangsEl) {
+          this.hangsEl.style.setProperty('--wr-ink-' + kind + '-x', (-offX / this.fontSize).toFixed(4) + 'em');
+          this.hangsEl.style.setProperty('--wr-ink-' + kind + '-y', (-offY / this.fontSize).toFixed(4) + 'em');
+        }
+        this._hangLeft[kind] = this.geom.w + 16 + 6;
         void fx;
       });
       this._updateQuoteVars(ctx, F);

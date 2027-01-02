@@ -1,15 +1,20 @@
 /* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다
+   v2.1: 순서 정하기 이식(guest-race.js — 동물 달리기·레이싱) · 🌴 정글 드롭(drop.js·drop-engine.js·css/drop.css·assets/drop PNG 3종) 추가.
    v2.0: 테마 변수(css/style.css) · 사계절 배경 · 순서 정하기 스프라이트 · 내장 Race42(css/race42.css · js/race42.js · js/vendor/three.min.js · assets/race42 이미지) 포함.
    Race42 오디오(assets/race42/*.mp3, 약 7MB)는 프리캐시에 넣지 않고 처음 열 때 그때 받아 캐시한다. */
-const VERSION = 'class-tv-v2.0';
+const VERSION = 'class-tv-v2.1';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=200',
-  './css/race42.css?v=200',
-  './js/app.js?v=200',
-  './js/race42.js?v=200',
+  './css/style.css?v=210',
+  './css/race42.css?v=210',
+  './css/drop.css?v=210',
+  './js/app.js?v=210',
+  './js/race42.js?v=210',
+  './js/guest-race.js?v=210',
+  './js/drop.js?v=210',
+  './js/drop-engine.js?v=210',
   './js/vendor/three.min.js',
   './js/util.js',
   './js/defaults.js',
@@ -58,6 +63,9 @@ const ASSETS = [
   './assets/race/car-6-yellow.webp',
   './assets/race/car-7-teal.webp',
   './assets/race/car-8-pink.webp',
+  './assets/drop/raccoon.png',
+  './assets/drop/monkey.png',
+  './assets/drop/angry_monkey.png',
   './assets/race42/print.webp',
   './assets/race42/sheet.webp',
   './assets/race42/finish.webp',

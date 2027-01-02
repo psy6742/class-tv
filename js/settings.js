@@ -278,7 +278,7 @@ export function normalizeTvPublic(input) {
   out.updatedAt = String(p.updatedAt || j.updatedAt || '').slice(0, 32);
   out.kind = kind;
   const any = out.students || out.zones || out.zonesByDay || out.timetable || out.specialRooms || out.tomorrowSubject || out.dismissalTimesByDay;
-  if (!any) return { ok: false, error: 'TV 공개 파일 형식이 아니에요 (시간표·하교 구역·이름/번호·내일 과목이 없어요)' };
+  if (!any) return { ok: false, error: 'TV 공개 파일 형식이 아니에요 (시간표·하교 구역·이름/번호·성별·내일 과목이 없어요)' };
   return out;
 }
 
@@ -304,7 +304,18 @@ export class SettingsUI {
     this.day = 'mon';
     this.statusMsg = { load: '', meal: '' };
     this.root.hidden = false;
+    this._fitScale();
     this.render();
+  }
+  /* 설정 창이 화면(보이는 영역) 밖으로 잘리지 않게 — 1440×820 상자를 화면에 맞춰 줄인다 */
+  _fitScale() {
+    try {
+      const vv = window.visualViewport;
+      const vw = Math.min(window.innerWidth || 9999, vv && vv.width ? vv.width : 9999);
+      const vh = Math.min(window.innerHeight || 9999, vv && vv.height ? vv.height : 9999);
+      const s = Math.min(1, (vw - 20) / 1440, (vh - 20) / 820);
+      document.documentElement.style.setProperty('--stk', String(Math.max(0.4, s)));
+    } catch (e) { /* 무시 */ }
   }
   close() {
     this.root.hidden = true;
@@ -547,7 +558,7 @@ export class SettingsUI {
     const has = tv.updatedAt || (this.draft.zones.some(z => z.members.length));
     const st = this.statusMsg.load;
     return `
-      <div class="st-sec">TV 공개 파일 <span class="st-hint">— 시간표 · 특별실 · 하교 구역 · 이름/번호 · 내일 과목만 담긴 파일</span></div>
+      <div class="st-sec">TV 공개 파일 <span class="st-hint">— 시간표 · 특별실 · 하교 구역 · 이름/번호/성별 · 내일 과목만 담긴 파일</span></div>
       <div class="st-status info" id="tvStatus">${tv.updatedAt
         ? `지금 불러온 파일: ${esc(tv.className || '우리 반')} · ${esc(tv.updatedAt)}`
         : (has ? '기본 가상 예시 자료를 쓰고 있어요.' : '아직 불러온 파일이 없어요.')}</div>
@@ -575,7 +586,7 @@ export class SettingsUI {
         <button class="st-btn small" data-act="tv-fetch">가져오기</button>
         <span class="st-hint">Apps Script v5 스니펫의 action=tv 읽기 전용 주소</span>
       </div>
-      <div class="st-hint" style="margin-top:10px">시간표·특별실·하교 구역·이름/번호·내일 과목만 반영해요. 하교 구역은 요일별(월~금) 파일이면 요일마다 따로, 단일 목록이면 월~금 공통으로 들어가요. 학급일지의 다른 자료(연락처·상담·출결 등)는 읽지 않아요.</div>`;
+      <div class="st-hint" style="margin-top:10px">시간표·특별실·하교 구역·이름/번호/성별·내일 과목만 반영해요. 하교 구역은 요일별(월~금) 파일이면 요일마다 따로, 단일 목록이면 월~금 공통으로 들어가요. 학급일지의 다른 자료(연락처·상담·출결 등)는 읽지 않아요.</div>`;
   }
 
   /* ───── 급식·날씨 ───── */
