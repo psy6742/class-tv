@@ -321,6 +321,13 @@ const raceBgmObj = (function () {
     if (!st.master || st.master.context !== c) { st.master = c.createGain(); st.master.gain.value = VOL; st.master.connect(c.destination); }
     return st.master;
   }
+  /* v2.2 — stop()/mute()가 master gain을 0.0001로 깎아 둔 뒤 다음 판 begin()이 같은 노드를 재사용해
+     볼륨이 복원되지 않던 버그 수정: 시작할 때 반드시 VOL로 되돌린다(예약된 감쇠도 취소). */
+  function restoreMaster(c) {
+    const m = master(c);
+    try { m.gain.cancelScheduledValues(c.currentTime); m.gain.setValueAtTime(VOL, c.currentTime); } catch (e) {}
+    return m;
+  }
   function kick(c, m, t, v) {
     try {
       const o = c.createOscillator(), g = c.createGain();
@@ -435,7 +442,7 @@ const raceBgmObj = (function () {
   }
   function begin() {
     const c = gCtx(); if (!c || !gameSoundOn || !st.wanted) return;
-    master(c);
+    restoreMaster(c);
     if (st.timer) return;
     st.step = 0; st.nextT = c.currentTime + 0.08;
     st.timer = setInterval(tick, 28);
@@ -461,6 +468,8 @@ const raceBgmObj = (function () {
     get wanted() { return st.wanted; },
     get theme() { return st.theme; },
     get energy() { return st.energy; },
+    get gain() { return st.master ? st.master.gain.value : null; },
+    get vol() { return VOL; },
   };
 })();
 export const raceBgm = raceBgmObj;
@@ -546,6 +555,12 @@ const jungleBgmObj = (function () {
   function master(c) {
     if (!st.master || st.master.context !== c) { st.master = c.createGain(); st.master.gain.value = VOL; st.master.connect(c.destination); }
     return st.master;
+  }
+  /* v2.2 — 다음 판 begin()에서 master gain을 반드시 VOL로 복원(위 raceBgm과 같은 무음 버그 수정) */
+  function restoreMaster(c) {
+    const m = master(c);
+    try { m.gain.cancelScheduledValues(c.currentTime); m.gain.setValueAtTime(VOL, c.currentTime); } catch (e) {}
+    return m;
   }
   function marimba(c, m, t, f, v) {
     try {
@@ -635,7 +650,7 @@ const jungleBgmObj = (function () {
   }
   function begin() {
     const c = gCtx(); if (!c || !gameSoundOn || !st.wanted) return;
-    master(c);
+    restoreMaster(c);
     if (st.timer) return;
     st.step = 0; st.nextT = c.currentTime + 0.08;
     st.timer = setInterval(tick, 28);
@@ -654,6 +669,8 @@ const jungleBgmObj = (function () {
     unmute() { if (st.wanted && gameSoundOn) begin(); },
     get playing() { return !!st.timer; },
     get wanted() { return st.wanted; },
+    get gain() { return st.master ? st.master.gain.value : null; },
+    get vol() { return VOL; },
   };
 })();
 export const jungleBgm = jungleBgmObj;

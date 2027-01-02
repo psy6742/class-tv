@@ -2135,3 +2135,94 @@ body.theme-season .scr-morning .tasks::before{box-shadow:0 14px 30px -26px rgba(
 body:not(.theme-season) .scr-break{background:linear-gradient(150deg,var(--accent-soft) 0%,var(--card-bg,#fff) 48%,var(--accent-soft) 100%);}
 body:not(.theme-season) .scr-break .br-dots{background-image:radial-gradient(var(--accent) 4px,transparent 4.5px);}
 body.theme-season .scr-break .br-ring svg circle:first-of-type{stroke:rgba(255,255,255,.78);}
+
+/* ══════════════════════════════════════════════════════════════════════
+   v2.2 — ① 한 명 뽑기 이름 칩 다줄 표시 · ④ 시상대 안착+모둠원 이름 카드
+          ⑤ 왼쪽 레일 내부 세로 세부 메뉴 · ⑥ 순서 정하기 상단 제목 제거
+          ⑦ Race42·정글 드롭 ‹ 한 명 뽑기 · ⑧ 정글 드롭 사계절 배경
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ───────── ① 한 명 뽑기 — ‘이미 뽑힌 친구’ 칩이 여러 줄로 쌓여도 잘림 0 (많으면 내부 스크롤) ───────── */
+.scr-pick .pk-excluded{left:50%;top:508px;bottom:5px;transform:translateX(-50%);width:1380px;max-height:none;
+  overflow-y:auto;overflow-x:hidden;flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-start;
+  gap:3px;padding:0 2px;scrollbar-width:thin;scrollbar-color:var(--accent-border) transparent;}
+.scr-pick .pk-excluded[hidden]{display:none!important;}
+.scr-pick .pk-exrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px 5px;width:100%;max-height:none;overflow:visible;flex:none;}
+.scr-pick .pk-exlab{flex:0 0 100%;text-align:center;font-size:18.5px;line-height:1.1;margin:0;white-space:nowrap;}
+.scr-pick .pk-exchip{height:31px;font-size:17.8px;padding:0 9px 0 5px;gap:5px;border-width:2px;box-shadow:0 5px 10px -9px var(--accent-shadow);}
+.scr-pick .pk-exchip b{min-width:22px;height:22px;font-size:13.8px;padding:0 4px;}
+.scr-pick .pk-exchip .pk-exx{font-size:13px;margin-left:1px;}
+.scr-pick .pk-excluded::-webkit-scrollbar{width:7px;}
+.scr-pick .pk-excluded::-webkit-scrollbar-thumb{background:var(--accent-border);border-radius:99px;}
+
+/* ───────── ④ 시상대 — 그루터기·하늘 비율 축소 · 발/바퀴 안착(공중부양 0) · 모둠원 이름 카드 ───────── */
+.rc-guest .pk-result .pod-card{width:940px;max-height:862px;padding:12px 18px 14px;gap:4px;--ch:120px;--chh:120px;--nfs:16px;--mfs:14px;overflow:hidden;}
+.rc-guest .pod-head{gap:3px;padding-top:0;}
+.rc-guest .pod-title{font-size:34px;padding:1px 26px 2px;border-radius:14px;border-width:2.5px;box-shadow:0 0 0 2.5px #fff,0 4px 12px rgba(50,90,150,.2);}
+.rc-guest .pk-result .pod-win{font-size:16px;padding:2px 14px;}
+.rc-guest .pod-scene{flex:0 1 auto;min-height:0;padding:0 2px;align-items:flex-end;}
+.rc-guest .pod-cols{align-items:end;}
+.rc-guest .pod-col{justify-content:flex-end;}
+.rc-guest .pod-unit{padding-top:calc(var(--ch) * 0.24);}
+.rc-guest .pod-balloon{width:calc(var(--ch) * 0.42);height:calc(var(--ch) * 0.5);font-size:calc(var(--ch) * 0.25);margin-bottom:calc(var(--ch) * 0.06);}
+.rc-guest .pod-balloon::after{bottom:calc(var(--ch) * -0.085);height:calc(var(--ch) * 0.085);}
+.rc-guest .pod-char{position:relative;z-index:2;margin-bottom:calc(var(--ch) * -0.03);}
+.rc-guest .pod-char img{height:var(--chh);width:auto;max-width:none;object-fit:initial;display:block;filter:drop-shadow(0 2px 2px rgba(60,30,0,.22));}
+.rc-guest .pod-stump{width:calc(var(--ch) * 0.80);height:var(--sh,calc(var(--ch) * 0.56));min-height:18px;margin-top:0;border-radius:6px 6px 9px 9px;}
+.rc-guest .pod-stump::before{left:-4%;right:-4%;top:calc(var(--ch) * -0.045);height:calc(var(--ch) * 0.09);}
+.rc-guest .pod-rk{font-size:calc(var(--ch) * 0.40);margin-top:calc(var(--ch) * 0.05);}
+.rc-guest .pod-name{margin-top:3px;font-size:var(--nfs);padding:1px 10px;max-width:96%;line-height:1.25;}
+.rc-guest .pod-col[data-rank="1"] .pod-unit::before{top:0;font-size:calc(var(--ch) * 0.26);}
+.rc-guest .pod-members{margin-top:5px;width:92%;display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:3px 4px;
+  padding:5px 6px;border-radius:12px;background:rgba(255,252,244,.94);border:1.5px solid #E6CFA2;box-shadow:0 2px 5px rgba(70,40,10,.12);flex:none;}
+.rc-guest .pod-members:empty{display:none;}
+.rc-guest .pm-chip{display:inline-block;font-size:var(--mfs);font-weight:700;line-height:1.15;color:#4A3824;background:#FBF2DE;border:1px solid #ECD9B4;border-radius:999px;padding:1px 7px;white-space:nowrap;max-width:100%;}
+.rc-guest .pod-col[data-rank="1"] .pod-members{background:linear-gradient(180deg,#FFF8E4,#FFF0C2);border-color:#EFC269;}
+.rc-guest .pod-col[data-rank="1"] .pm-chip{background:#FFFDF2;border-color:#EAC071;}
+.rc-guest .pod-btns{margin-top:4px;gap:10px;}
+.rc-guest .pod-btns .btn{min-width:150px;font-size:23px;padding:10px 26px;}
+
+/* ───────── ⑤ 왼쪽 레일 내부 세로 세부 메뉴 (하루·도구) + ‹ 메뉴 복귀 ───────── */
+.dock.rail .rail-main{display:flex;flex-direction:column;align-items:center;width:100%;flex:1;min-height:0;}
+.dock.rail .rail-main[hidden]{display:none!important;}
+.dock.rail .rail-sub{display:flex;flex-direction:column;align-items:center;width:104px;flex:1;min-height:0;gap:4px;
+  overflow-y:auto;overflow-x:hidden;padding:0 1px 2px;scrollbar-width:thin;scrollbar-color:var(--accent-border) transparent;}
+.dock.rail .rail-sub[hidden]{display:none!important;}
+.dock.rail .rsub-back{width:104px;height:50px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;border-radius:18px;margin-bottom:2px;
+  background:var(--accent-soft);border:2.5px solid var(--accent-border);color:var(--accent-text);font-size:18px;line-height:1;white-space:nowrap;
+  box-shadow:0 8px 16px -12px var(--accent-shadow);}
+.dock.rail .rsub-back .rb-ic{font-size:25px;line-height:1;margin-top:-2px;}
+.dock.rail .rsub-back:hover{background:var(--accent-border);}
+.dock.rail .rsub-btn{width:104px;height:62px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;
+  border-radius:18px;border:2.5px solid transparent;background:none;color:var(--rail-ink);line-height:1;}
+.dock.rail .rsub-btn .sp-em{display:block;font-family:'Noto Color Emoji','Mapo',sans-serif;font-size:24px;line-height:1;}
+.dock.rail .rsub-btn .sp-lb{display:block;font-size:15.5px;line-height:1.05;letter-spacing:-.5px;white-space:nowrap;color:var(--rail-ink);}
+.dock.rail .rsub-btn:hover{background:var(--accent-soft);}
+.dock.rail .rsub-btn.on{background:linear-gradient(180deg,var(--accent-soft),var(--accent-border));border-color:var(--accent-border);color:var(--accent-text);}
+.dock.rail .rsub-btn.on .sp-lb{color:var(--accent-text);}
+.dock.rail .rail-sub::-webkit-scrollbar{width:5px;}
+.dock.rail .rail-sub::-webkit-scrollbar-thumb{background:var(--accent-border);border-radius:99px;}
+
+/* ───────── ⑥ 순서 정하기 상단 바 — 제목 알약 제거 후 여유 있게 정렬 ───────── */
+.scr-race .rc-back{left:36px;top:3px;}
+.scr-race .rc-right{right:28px;top:3px;gap:12px;}
+.scr-race .rc-themes{padding:5px 6px;gap:5px;}
+.scr-race .rc-themes button{padding:0 18px;}
+
+/* ───────── ⑦-1 정글 드롭 하단 바 — ‹ 한 명 뽑기 ───────── */
+.scr-drop .dr-c-btn.dr-back{padding:11px 22px;font-size:20px;background:#3D372E;color:#FFE9BE;border:1.5px solid #7A6950;box-shadow:none;}
+.scr-drop .dr-c-btn.dr-back:hover:not(:disabled){background:#4B4338;}
+
+/* ───────── ⑦-2 Race42 (난장판 달리기) 상단 우측 도구 줄 — ‹ 한 명 뽑기 ───────── */
+.scr-race42 #tools>button#race42Back{display:inline-flex!important;align-items:center;justify-content:center;width:auto!important;min-width:0!important;
+  height:auto!important;aspect-ratio:auto!important;padding:.36em .72em!important;font-size:1em!important;line-height:1.15!important;white-space:nowrap!important;
+  border-radius:.62em!important;border:2px solid #9A5B00!important;background:linear-gradient(180deg,#FFE98A 0%,#FFC93C 100%)!important;color:#5A2A00!important;
+  box-shadow:0 3px #A96200!important;transform:none!important;clip-path:none!important;isolation:auto!important;font-style:italic;font-weight:900;letter-spacing:-.03em;z-index:7;filter:none;}
+.scr-race42 #tools>button#race42Back::before{display:none!important;}
+.scr-race42 #tools>button#race42Back:hover{filter:brightness(1.05)!important;transform:translateY(-1px)!important;}
+
+/* ───────── ⑧ 정글 드롭 — 사계절 테마 바깥 바탕에 은은한 blur + 반투명 베일 ───────── */
+body.theme-season[data-screen="drop"] .screen::before{filter:blur(11px) saturate(1.06);transform:scale(1.05);}
+body.theme-season[data-screen="drop"] .screen::after{content:'';position:absolute;left:-152px;top:0;width:1600px;height:900px;z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.58) 0%,rgba(255,255,255,.46) 100%);}
+body.theme-season .scr-drop{inset:20px 30px 22px 196px;}

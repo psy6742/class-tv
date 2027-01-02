@@ -1339,7 +1339,19 @@ export function initDropGame(host = {}) {
     init, layout, setPool, reset, start, stopRun, draw, drawMinimap,
     enter, leave,
     onShow() { layout(); if (D.engine) { if (D.status === 'running') { try { CT.audio.bgm.start(speedTempo(D.speed)); } catch (e) {} } draw(); drawMinimap(); } },
-    onHide() { try { CT.audio.bgm.stop(); } catch (e) {} },
+    onHide() {
+      const wasRunning = D.status === 'running';
+      stopRun();
+      try { CT.audio.bgm.stop(); } catch (e) {}
+      if (wasRunning) {          /* v2.2 — 진행 중에 화면을 나가면 소리·루프를 멈추고 다음 판을 위해 출발 전 상태로 되돌린다 */
+        D.status = 'idle';
+        D.engine = D.pool.length ? DE.createEngine(D.pool) : null;
+        D.fx = []; D.confetti = []; D.winner = null; D.lastRankKey = ''; D.lastLiveKey = '';
+        hideResult(true); syncControls(); updateRanks(true);
+        if (els.liveTxt) els.liveTxt.textContent = D.pool.length ? '출발을 기다리는 중!' : '이 조건에 맞는 학생이 없어요';
+        draw(); drawMinimap();
+      }
+    },
     showResult, hideResult, setBadge,
     setSpeed(v) { D.speed = [1, 1.5, 2].includes(Number(v)) ? Number(v) : 1; syncControls(); },
     setSound(v) { CT.audio.setEnabled(!!v); },

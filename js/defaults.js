@@ -1,7 +1,7 @@
 /* defaults.js — 기본 설정값과 가상 예시 자료 (실제 학생·학교 정보 아님) */
 import { deepClone } from './util.js';
 
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.2.0';
 export const STORAGE_KEY = 'class-tv:v1';
 
 /* 등원 대시보드·학급일지와 같은 날씨·미세먼지 중계 Worker (같은 사용자의 공개 Worker).

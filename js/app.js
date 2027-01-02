@@ -75,15 +75,27 @@ function sectionOf(id) {
   if (TOOL_SCREENS.includes(id)) return 'tool';
   return '';
 }
-function hidePops() {
-  $$('.screenpop').forEach(p => { p.hidden = true; });
+/* v2.2 — 하루·도구 세부 메뉴: 떠 있는 팝업이 아니라 왼쪽 레일 자리 자체가 세로 리스트로 전환된다 */
+let railSub = '';                     // '' (메인) | 'day' | 'tool'
+function showRailMain() {
+  railSub = '';
+  const main = $('#railMain'); if (main) main.hidden = false;
+  $$('.rail-sub').forEach(p => { p.hidden = true; });
 }
-function togglePop(name) {
-  const pop = document.getElementById(name === 'day' ? 'dayPop' : 'toolPop');
-  const other = document.getElementById(name === 'day' ? 'toolPop' : 'dayPop');
-  if (other) other.hidden = true;
-  if (pop) pop.hidden = !pop.hidden;
+function hidePops() { showRailMain(); }
+function openRailSub(name) {
+  const want = name === 'day' ? 'day' : 'tool';
+  railSub = want;
+  const main = $('#railMain'); if (main) main.hidden = true;
+  $$('.rail-sub').forEach(p => { p.hidden = p.dataset.sub !== want; });
+  const sub = want === 'day' ? $('#railSubDay') : $('#railSubTool');
+  if (sub) {
+    sub.scrollTop = 0;
+    const cur = sectionOf(current) === want ? current : '';
+    sub.querySelectorAll('.rsub-btn').forEach(b => b.classList.toggle('on', b.dataset.scr === cur));
+  }
 }
+function togglePop(name) { openRailSub(name); }
 
 function setActiveScreen(id) {
   SCREEN_IDS.forEach(s => {
@@ -2374,10 +2386,19 @@ const settingsCallbacks = {
 
 /* ══════════════ 16. 이벤트 연결 ══════════════ */
 function bindEvents() {
-  // 도크 — 🏫 하루 · 🖥 도구 팝업 / 설정 · 자동 · 화면 끄기
+  // 도크 — 🏫 하루 · 🖥 도구는 레일 안 세로 세부 메뉴로 전환 / 설정 · 자동 · 화면 끄기
   $('#dock').addEventListener('click', e => {
+    const subBack = e.target.closest('[data-rsubback]');
+    if (subBack) { showRailMain(); return; }
+    const subItem = e.target.closest('.rsub-btn[data-scr]');
+    if (subItem) {
+      const scr = subItem.dataset.scr;
+      showRailMain();
+      showScreen(scr, { manual: true });
+      return;
+    }
     const popBtn = e.target.closest('.dbtn[data-pop]');
-    if (popBtn) { togglePop(popBtn.dataset.pop); return; }
+    if (popBtn) { openRailSub(popBtn.dataset.pop); return; }
     const b = e.target.closest('.dbtn[data-go]');
     if (!b) return;
     const go = b.dataset.go;
@@ -2392,18 +2413,11 @@ function bindEvents() {
     showScreen(go, { manual: true });
   });
 
-  // 하루 / 도구 팝오버
-  $$('.screenpop').forEach(p => {
-    p.addEventListener('click', e => {
-      const b = e.target.closest('button[data-scr]');
-      if (!b) return;
-      p.hidden = true;
-      showScreen(b.dataset.scr, { manual: true });
-    });
-  });
+  // 하루 / 도구 세부 메뉴 — 레일 밖을 누르면 메인 메뉴로 복귀
   document.addEventListener('pointerdown', e => {
-    if (e.target.closest('.screenpop') || e.target.closest('[data-pop]')) return;
-    hidePops();
+    if (!railSub) return;
+    if (e.target.closest('#dock')) return;
+    showRailMain();
   }, true);
 
   // 검은 화면의 '화면 켜기'
@@ -2549,6 +2563,8 @@ function bindEvents() {
   }
   const r42back = $('#race42Back');
   if (r42back) r42back.addEventListener('click', closeRace42);
+  const drBack = $('#drBack');
+  if (drBack) drBack.addEventListener('click', closeDrop);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { const p = $('#pkAbsent'); if (p && !p.hidden) { p.hidden = true; return; } const ch = $('#pkOrderChooser'); if (ch && !ch.hidden) { ch.hidden = true; return; } closeRace42(); if (current === 'drop') closeDrop(); } });
   $('#pkGroupGo').addEventListener('click', makeGroups);
   $('#pkPairGo').addEventListener('click', makePairs);
@@ -2741,7 +2757,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=210').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=220').catch(() => {});
     });
   }
 }
@@ -2780,6 +2796,7 @@ window.CTV = {
     enter: () => dropGame && dropGame.enter(), leave: () => dropGame && dropGame.leave(),
   },
   chooser: { toggle: toggleOrderChooser, isOpen: () => { const el = $('#pkOrderChooser'); return !!(el && !el.hidden); } },
+  dock: { sub: () => railSub, open: openRailSub, back: showRailMain },
   race: {
     state: () => (raceScreen ? raceScreen.state() : null),
     enter: () => showScreen('race', { manual: true }),

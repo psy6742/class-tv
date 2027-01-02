@@ -14,24 +14,24 @@ import { unlockAudio, startRaceBgm, stopRaceBgm, raceBgmEnergy, raceCountBeep, r
 const SPRITE_DIR = 'assets/race/';
 const SPRITES = {
   animals: [
-    { id: 'turtle',  name: '거북이', kind: 'animal', tc: '#E05545', tt: '#FDECE9', ar: 1, img: SPRITE_DIR + 'animal-1-turtle.webp' },
-    { id: 'rabbit',  name: '토끼',   kind: 'animal', tc: '#EE8A2E', tt: '#FEF1DF', ar: 1, img: SPRITE_DIR + 'animal-2-rabbit.webp' },
-    { id: 'fox',     name: '여우',   kind: 'animal', tc: '#EF8A1F', tt: '#FFEFDC', ar: 1, img: SPRITE_DIR + 'animal-3-fox.webp' },
-    { id: 'dog',     name: '강아지', kind: 'animal', tc: '#3D8BDB', tt: '#E9F2FC', ar: 1, img: SPRITE_DIR + 'animal-4-dog.webp' },
-    { id: 'cat',     name: '고양이', kind: 'animal', tc: '#8B5CD6', tt: '#F0EAFB', ar: 1, img: SPRITE_DIR + 'animal-5-cat.webp' },
-    { id: 'penguin', name: '펭귄',   kind: 'animal', tc: '#2FA9A0', tt: '#E3F5F3', ar: 1, img: SPRITE_DIR + 'animal-6-penguin.webp' },
-    { id: 'squirrel',name: '다람쥐', kind: 'animal', tc: '#E8890C', tt: '#FFF1D6', ar: 1, img: SPRITE_DIR + 'animal-7-squirrel.webp' },
-    { id: 'panda',   name: '판다',   kind: 'animal', tc: '#4F5566', tt: '#EEF0F5', ar: 1, img: SPRITE_DIR + 'animal-8-panda.webp' }
+    { id: 'lion',    name: '사자',   kind: 'animal', tc: '#E8890C', tt: '#FFF1D6', ar: 0.934, img: SPRITE_DIR + 'animal-1-lion.webp' },
+    { id: 'penguin', name: '펭귄',   kind: 'animal', tc: '#2E8F9E', tt: '#E3F5F3', ar: 0.901, img: SPRITE_DIR + 'animal-2-penguin.webp' },
+    { id: 'dog',     name: '강아지', kind: 'animal', tc: '#C97A2B', tt: '#FDEFD9', ar: 0.782, img: SPRITE_DIR + 'animal-3-dog.webp' },
+    { id: 'fox',     name: '여우',   kind: 'animal', tc: '#EF7A22', tt: '#FFEFDC', ar: 0.908, img: SPRITE_DIR + 'animal-4-fox.webp' },
+    { id: 'turtle',  name: '거북이', kind: 'animal', tc: '#4FA85A', tt: '#E9F4E4', ar: 0.882, img: SPRITE_DIR + 'animal-5-turtle.webp' },
+    { id: 'cat',     name: '고양이', kind: 'animal', tc: '#7C86A8', tt: '#EEF0F6', ar: 0.888, img: SPRITE_DIR + 'animal-6-cat.webp' },
+    { id: 'panda',   name: '판다',   kind: 'animal', tc: '#454B5A', tt: '#EEF0F5', ar: 0.862, img: SPRITE_DIR + 'animal-7-panda.webp' },
+    { id: 'rabbit',  name: '토끼',   kind: 'animal', tc: '#E0809F', tt: '#FDEBF1', ar: 0.778, img: SPRITE_DIR + 'animal-8-rabbit.webp' }
   ],
   cars: [
-    { id: 'red',    name: '빨강카', kind: 'car', tc: '#E0453A', tt: '#FCE8E5', ar: 1, img: SPRITE_DIR + 'car-1-red.webp' },
-    { id: 'blue',   name: '파랑카', kind: 'car', tc: '#3D8BDB', tt: '#E6F0FB', ar: 1, img: SPRITE_DIR + 'car-2-blue.webp' },
-    { id: 'green',  name: '초록카', kind: 'car', tc: '#5E9E4A', tt: '#E9F4E4', ar: 1, img: SPRITE_DIR + 'car-3-green.webp' },
-    { id: 'orange', name: '주황카', kind: 'car', tc: '#E08A1E', tt: '#FDF0DC', ar: 1, img: SPRITE_DIR + 'car-4-orange.webp' },
-    { id: 'purple', name: '보라카', kind: 'car', tc: '#8B5CD6', tt: '#F0EAFB', ar: 1, img: SPRITE_DIR + 'car-5-purple.webp' },
-    { id: 'yellow', name: '노랑카', kind: 'car', tc: '#D9A400', tt: '#FCF4D8', ar: 1, img: SPRITE_DIR + 'car-6-yellow.webp' },
-    { id: 'teal',   name: '청록카', kind: 'car', tc: '#16A5A5', tt: '#E2F6F6', ar: 1, img: SPRITE_DIR + 'car-7-teal.webp' },
-    { id: 'pink',   name: '분홍카', kind: 'car', tc: '#E87BA4', tt: '#FDEBF3', ar: 1, img: SPRITE_DIR + 'car-8-pink.webp' }
+    { id: 'sport',  name: '빨강 스포츠카', kind: 'car', tc: '#E0453A', tt: '#FCE8E5', ar: 1.133, img: SPRITE_DIR + 'car-1-sport.webp' },
+    { id: 'purple', name: '보라 미니카',   kind: 'car', tc: '#8B5CD6', tt: '#F0EAFB', ar: 1.372, img: SPRITE_DIR + 'car-2-purple.webp' },
+    { id: 'jeep',   name: '초록 지프',     kind: 'car', tc: '#5E9E4A', tt: '#E9F4E4', ar: 1.098, img: SPRITE_DIR + 'car-3-jeep.webp' },
+    { id: 'taxi',   name: '노랑 택시',     kind: 'car', tc: '#D9A400', tt: '#FCF4D8', ar: 0.929, img: SPRITE_DIR + 'car-4-taxi.webp' },
+    { id: 'police', name: '파랑 경찰차',   kind: 'car', tc: '#3D8BDB', tt: '#E6F0FB', ar: 0.954, img: SPRITE_DIR + 'car-5-police.webp' },
+    { id: 'fire',   name: '빨강 소방차',   kind: 'car', tc: '#E8622A', tt: '#FCEBE4', ar: 0.816, img: SPRITE_DIR + 'car-6-fire.webp' },
+    { id: 'f1',     name: '파랑 F1',       kind: 'car', tc: '#2F7FD8', tt: '#E6F1FC', ar: 1.275, img: SPRITE_DIR + 'car-7-f1.webp' },
+    { id: 'beetle', name: '분홍 비틀',     kind: 'car', tc: '#E87BA4', tt: '#FDEBF3', ar: 0.974, img: SPRITE_DIR + 'car-8-beetle.webp' }
   ]
 };
 SPRITES.all = SPRITES.animals.concat(SPRITES.cars);
@@ -328,10 +328,10 @@ export function initGuestRace(host = {}) {
 
   function applyThemeView() {
     if (!els.raceArena) return;
-    els.arenaBadge.textContent = badgeText();
+    buildRacers(); renderLanes();
+    els.arenaBadge.textContent = badgeText();   /* v2.2 — 새 모둠 수(S.groups)로 라커를 만든 뒤 배지 갱신 */
     els.live.hidden = false;
     els.raceArena.classList.toggle('car', S.theme === 'car');
-    buildRacers(); renderLanes();
     layoutRace();
     renderRaceIdleUI();
     updateButtons();
@@ -848,20 +848,26 @@ export function initGuestRace(host = {}) {
     const cols = order.map((r, i) => {
       const ch = charOf(r.charId);
       const bcol = ch.tc || WHEEL_COLORS[i % WHEEL_COLORS.length];
-      return `<div class="pod-col" data-rank="${i + 1}" data-char="${r.charId}" style="--bc:${bcol}">
+      const grp = groups.list[r.gIdx];
+      const members = (grp && Array.isArray(grp.members)) ? grp.members : [];
+      const memHtml = members.length
+        ? `<div class="pod-members">${members.map((nm) => `<span class="pm-chip">${esc(nm)}</span>`).join('')}</div>`
+        : '';
+      return `<div class="pod-col" data-rank="${i + 1}" data-char="${r.charId}" data-g="${r.gIdx}" data-ar="${ch.ar || 1}" style="--bc:${bcol}">
         <div class="pod-unit">
           <div class="pod-balloon">${r.num}</div>
           <div class="pod-char"><img src="${ch.img}" alt="${esc(ch.name)}" draggable="false"></div>
         </div>
         <div class="pod-stump"><span class="pod-rk">${i + 1}</span></div>
         <div class="pod-name">${esc(r.tag)}</div>
+        ${memHtml}
       </div>`;
     }).join('');
     const winSub = S.mode === 'person'
       ? `🎉 오늘의 발표자 · ${esc(winner.tag)}`
       : `🎉 1위 모둠 · ${esc(winner.tag)} (${esc(winner.chName)})`;
     return `<canvas class="res-fx" aria-hidden="true"></canvas>
-    <div class="pod-card" role="dialog" aria-modal="true" aria-label="순위">
+    <div class="pod-card" role="dialog" aria-modal="true" aria-label="순위" data-n="${n}">
       ${POD_BG}
       <button class="pod-close" type="button" data-rclose aria-label="닫기">✕</button>
       <div class="pod-head">
@@ -881,17 +887,37 @@ export function initGuestRace(host = {}) {
     const cols = Array.from(card.querySelectorAll('.pod-col')); if (!cols.length) return;
     const n = cols.length;
     const cs = card.querySelector('.pod-cols');
-    const rowW = cs.clientWidth || (card.clientWidth - 32);
+    const head = card.querySelector('.pod-head');
+    const btns = card.querySelector('.pod-btns');
+    const rowW = cs.clientWidth || (card.clientWidth - 36);
     const colW = rowW / n;
-    let u = Math.min(colW * 0.92, 118);
-    const maxByH = (900 * 0.9 - 252) / 3.25;
-    u = Math.max(28, Math.min(u, maxByH));
-    card.style.setProperty('--u', u.toFixed(1) + 'px');
-    const baseStump = Math.max(u * 1.05, 40);
+    /* v2.2 — 모둠원 이름 카드: 모둠 수(열 너비)에 맞춰 글자 크기를 정하고, 남는 세로 높이에 맞춰 캐릭터·풍선·그루터기(--ch)를 계산 */
+    const mfs = clamp(colW * 0.085, 10.5, 16.5);
+    const nfs = clamp(colW * 0.115, 12.5, 20);
+    card.style.setProperty('--mfs', mfs.toFixed(1) + 'px');
+    card.style.setProperty('--nfs', nfs.toFixed(1) + 'px');
+    const CARD_MAX_H = 862;
+    const padV = 12 + 14, gaps = 8;
+    const availScene = CARD_MAX_H - padV - gaps - (head ? head.offsetHeight : 84) - (btns ? btns.offsetHeight : 52);
+    /* 고정 높이(이름 알약 + 모둠원 카드)를 먼저 측정 */
+    let chByH = 210;
     cols.forEach((c) => {
-      const rank = Number(c.dataset.rank);
-      const f = Math.max(0.5, 1 - (rank - 1) * 0.075);
-      c.style.setProperty('--sh', (baseStump * f).toFixed(1) + 'px');
+      const nm = c.querySelector('.pod-name');
+      const mem = c.querySelector('.pod-members');
+      const fixed = (nm ? nm.offsetHeight + 3 : 0) + (mem ? mem.offsetHeight + 5 : 0);
+      const byH = (availScene - fixed - 4) / 2.36;
+      if (byH < chByH) chByH = byH;
+    });
+    const cap = Math.max(46, Math.min(206, chByH));
+    cols.forEach((c) => {
+      const ar = Number(c.dataset.ar) || 1;
+      /* 캐릭터·풍선·그루터기 크기는 자기 열 너비와 남는 높이 안에서 정해진다(가로가 넓은 자동차는 너비에 맞춰 조금 낮게) */
+      const ch = Math.max(40, Math.min(cap, (colW * 0.97) / ar));
+      c.style.setProperty('--ch', ch.toFixed(1) + 'px');
+      c.style.setProperty('--chh', ch.toFixed(1) + 'px');
+      const rank = Number(c.dataset.rank) || 1;
+      const f = Math.max(0.62, 1 - (rank - 1) * 0.045);
+      c.style.setProperty('--sh', (ch * 0.56 * f).toFixed(1) + 'px');
     });
   }
 
@@ -1048,7 +1074,7 @@ export function initGuestRace(host = {}) {
 
   function enter(groupList) {
     const raw = Array.isArray(groupList) ? groupList.slice(0, 8) : [];
-    groups = { count: Math.max(raw.length, 0), list: raw.map((g, i) => ({ name: `${i + 1}모둠` })) };
+    groups = { count: Math.max(raw.length, 0), list: raw.map((g, i) => ({ name: `${i + 1}모둠`, members: Array.isArray(g) ? g.map((n) => String(n == null ? '' : n).trim()).filter(Boolean) : [] })) };
     S.token++; cancelAnimationFrame(S.raf);
     stopRaceBgm();
     S.theme = S.orderTheme === 'car' ? 'car' : 'race';
