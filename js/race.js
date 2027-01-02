@@ -57,8 +57,8 @@ const LANES = {
 const STAGE_W = 1360, STAGE_H = 640;
 const FINISH_X = { animals: 1070, cars: 1055 };
 const START_X = { animals: 218, cars: 216 };
-const ANIMAL_STEP = 12;         // 동물 스타팅대를 레인 순서대로 살짝 비스듬히
-const CAR_GRID_STEP = 44;
+const ANIMAL_STEP = 2;          // v2.0: 동물 1~8번 출발 X 를 거의 세로 일직선으로 (공정한 출발 · 약간 겹쳐도 OK)
+const CAR_GRID_STEP = 2;        // v2.0: 자동차 1~8번도 거의 세로 일직선 출발 (대각선 최소화)
 const DROP_Y = 24;              // 캐릭터 중심을 레인 중심보다 살짝 위로 (발이 레인 위에 닿도록)
 
 /* 룰렛 원판 (무대 판 안 왼쪽 영역 가운데) */
@@ -853,7 +853,7 @@ export class RaceScreen {
         marks.lanes.push({ i, x: bx, y: by + 2, color: r.g.color });
       }
     } else {
-      // 🏎️ 자동차 레이싱 — 왼쪽 아스팔트에 출발선(체커) + 차마다 출발 그리드 칸
+      // 🏎️ 자동차 레이싱 — v2.0: 수직 체커 출발선 하나만 (차 위 흰 ㄱ자 그리드선 제거)
       const sx = 112, sw = 28;
       const top = lanes[laneIndexFor(0, n)] - DROP_Y - 46;
       const bot = lanes[laneIndexFor(n - 1, n)] - DROP_Y + 54;
@@ -865,24 +865,7 @@ export class RaceScreen {
       marks.startLine = { x: sx, w: sw, top, bottom: bot };
       for (let i = 0; i < n; i++) {
         const r = this.racers[i];
-        const cx = r.x0, cy = r.y - DROP_Y;
-        const hw = 62, hh = 40;
-        // 출발 그리드 칸 — 앞쪽(오른쪽)이 열린 ㄷ 자 모양
-        ctx.save();
-        ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.strokeStyle = 'rgba(255,255,255,.88)';
-        ctx.beginPath();
-        ctx.moveTo(cx + hw, cy - hh); ctx.lineTo(cx - hw, cy - hh); ctx.lineTo(cx - hw, cy + hh); ctx.lineTo(cx + hw, cy + hh);
-        ctx.stroke();
-        // 앞쪽 짧은 선
-        ctx.beginPath(); ctx.moveTo(cx + hw, cy - hh); ctx.lineTo(cx + hw - 16, cy - hh);
-        ctx.moveTo(cx + hw, cy + hh); ctx.lineTo(cx + hw - 16, cy + hh);
-        ctx.lineWidth = 4; ctx.stroke();
-        // 모둠 색 점
-        ctx.beginPath(); ctx.arc(cx - hw + 4, cy, 7, 0, Math.PI * 2);
-        ctx.fillStyle = r.g.color; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
-        ctx.restore();
-        marks.lanes.push({ i, x: cx, y: cy, gridW: hw * 2, gridH: hh * 2 });
+        marks.lanes.push({ i, x: r.x0, y: r.y - DROP_Y });
       }
     }
     this._marks = marks;

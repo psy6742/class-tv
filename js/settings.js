@@ -2,7 +2,7 @@
    모든 편집은 초안(draft)에 쓰고 [저장]을 눌러야 반영된다. 저장은 localStorage 뿐이다. */
 import { $, $$, esc, deepClone, linesOf, hhmmToMin, clamp } from './util.js';
 import { S, applySettings, saveSettings } from './store.js';
-import { PHASES, PHASE_NAME, ZONE_SLOTS, DAYS, normGender, lastPeriodIndexOf, dismissalOfDay } from './defaults.js';
+import { PHASES, PHASE_NAME, ZONE_SLOTS, DAYS, MOOD_THEMES, normGender, lastPeriodIndexOf, dismissalOfDay } from './defaults.js';
 import { fetchNeisMeal } from './meal.js';
 
 const TABS = [
@@ -511,16 +511,27 @@ export class SettingsUI {
     const th = d.theme || { mode: 'basic', force: '' };
     const seg = (path, cur, opts) => `<div class="st-seg" data-seg="${path}">${opts.map(o => `<button class="st-segbtn ${cur === o.v ? 'on' : ''}" data-setpath="${path}" data-setval="${o.v}">${o.l}</button>`).join('')}</div>`;
     const seasonNow = ['3~5월 봄', '6~8월 여름', '9~11월 가을', '12~2월 겨울'].join(' · ');
+    const moodInfo = {
+      butter: { label: '버터 크림', desc: '포근한 노랑·브라운', bg: '#FFF4D8', dot: '#E0A62E' },
+      mint: { label: '세이지 민트', desc: '차분한 초록·포레스트', bg: '#E8F3EA', dot: '#3E9A78' },
+      lavender: { label: '라벤더 미스트', desc: '연보라·플럼', bg: '#ECE6F9', dot: '#8A72D8' },
+      cloud: { label: '클라우드 그레이', desc: '무채색·차콜', bg: '#EEF0F3', dot: '#6B7684' },
+      oatmeal: { label: '오트밀 베이지', desc: '오트밀·테라코타', bg: '#F0E8DA', dot: '#B87A4B' },
+    };
+    const cur = th.mode || 'basic';
+    const cards = [
+      { v: 'basic', label: '기본 파스텔', desc: '파스텔 + 하늘 포인트', bg: '#E7F4FF', dot: '#2E8FE8' },
+      { v: 'season', label: '사계절 자동', desc: '봄·여름·가을·겨울 자동', bg: 'linear-gradient(135deg,#FBE3EA,#DDF3EC,#FDEBD3,#DCEBFA)', dot: '#E06A90' },
+      ...MOOD_THEMES.map(k => ({ v: k, ...moodInfo[k] })),
+    ];
     return `
       <div class="st-sec">바탕 테마</div>
-      <div class="st-row"><span class="st-lab">밝은 화면 바탕</span>
-        ${seg('theme.mode', th.mode, [{ v: 'basic', l: '기본 (밝은 파스텔)' }, { v: 'season', l: '계절 자동' }])}
-      </div>
-      <div class="st-hint">계절 자동: ${seasonNow}. 아이 눈높이 사계절 그림이 밝은 화면 바탕에 깔리고 기존 장식 원은 숨겨요. 까만 화면(수업)·칠판은 그대로예요.</div>
+      <div class="st-themes">${cards.map(c => `<button class="st-themecard ${cur === c.v ? 'on' : ''}" data-setpath="theme.mode" data-setval="${c.v}"><span class="st-themeprev" style="background:${c.bg}"><i style="background:${c.dot}"></i></span><span class="st-themetx"><b>${c.label}</b><small>${c.desc}</small></span></button>`).join('')}</div>
+      <div class="st-hint">고른 테마에 맞춰 배경·왼쪽 메뉴바·테두리·강조색·칩까지 한 벌로 바뀌어요. [저장]을 누르면 유지돼요.</div>
       <div class="st-row" style="margin-top:16px"><span class="st-lab">강제 계절 미리보기</span>
         ${seg('theme.force', th.force || '', [{ v: '', l: '자동(월 기준)' }, { v: 'spring', l: '봄' }, { v: 'summer', l: '여름' }, { v: 'autumn', l: '가을' }, { v: 'winter', l: '겨울' }])}
       </div>
-      <div class="st-hint">‘계절 자동’을 고른 뒤 확인용으로 계절을 바꿔 볼 수 있어요. ‘자동’으로 두면 이번 달 계절을 따라가요.</div>
+      <div class="st-hint">‘사계절 자동’에서 확인용으로 계절을 바꿔 볼 수 있어요. ‘자동’으로 두면 이번 달 계절을 따라가요.</div>
 
       <div class="st-sec">화면 표시</div>
       <div class="st-row"><span class="st-lab">시간 표기</span>

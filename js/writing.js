@@ -15,6 +15,8 @@ export const WR_COLS_MIN = 1, WR_COLS_MAX = 14;
 export const WR_W = 1292, WR_H = 568;         // CSS 의 .wr-book 내용 크기와 같아야 한다
 export const WR_GAP = 2;                      // 칸 사이 간격(설계 px)
 const DPR = 2;
+const HANG_EXTRA = 46;                        // CSS --wr-hangpad 와 같은 값 (공책 오른쪽 여백칸)
+export const WR_HANG_EXTRA = HANG_EXTRA;
 export const WR_COLORS = { red: '#EF5350', blue: '#2F7BE8', green: '#1EA672', purple: '#8A5BE0', black: '#24344A' };
 /* 글자 모양 점선 색 — 기본 빨강 (#E85050) */
 export const WR_SHAPE_COLORS = { red: '#E85050', blue: '#2F7BE8', green: '#1EA672', purple: '#8A5BE0', black: '#24344A', sky: '#38A8E8' };
@@ -466,7 +468,7 @@ export class WritingPad {
       const step = (h.kind === 'qmark' || h.kind === 'excl') ? G.cell * 0.44 : G.cell * 0.2;
       const left = base + k * step;
       const top = h.row * (G.cell + G.gap);
-      return `<span class="wr-hang punct p-${h.kind}" data-hrow="${h.row}" data-hkind="${h.kind}" style="left:${left.toFixed(1)}px;top:${top}px">${h.ch}</span>`;
+      return `<span class="wr-hang punct p-${h.kind}" data-hrow="${h.row}" data-hkind="${h.kind}" style="left:${left.toFixed(1)}px;top:${top}px"><i class="wr-hang-bg">${h.ch}</i></span>`;
     }).join('');
   }
 
@@ -511,9 +513,12 @@ export class WritingPad {
         const dy = (fy - 0.5) * cell - offY;
         this.grid.style.setProperty('--wr-p-' + kind + '-x', (dx / this.fontSize).toFixed(4) + 'em');
         this.grid.style.setProperty('--wr-p-' + kind + '-y', (dy / this.fontSize).toFixed(4) + 'em');
-        // v1.9 줄 끝 붙임 위치 — 잉크 왼쪽 끝이 격자 오른쪽 경계 밖 2px 에서 시작하도록 상자를 놓는다
+        // v2.0 줄 끝 붙임 위치 — 문장부호가 공책 오른쪽 테두리 '바깥'으로 완전히 나가도록:
+        //   공책 오른쪽 바깥 테두리(격자 origin 기준 = 격자폭 + 8(좌우 패딩·테두리) + 46(여백칸)) + 5px 에서 잉크 왼쪽 끝이 시작
         const halfInk = ((m.actualBoundingBoxRight || 0) + (m.actualBoundingBoxLeft || 0)) / 2 * k;
-        this._hangLeft[kind] = this.geom.w + 2 + halfInk - fx * cell;
+        // '?' '!' 는 글리프 잉크가 칸 가운데라 배지 왼쪽이 테두리 안으로 파고들지 않게 조금 더 바깥으로 (칸 크기에 비례)
+        const outShift = (kind === 'qmark' || kind === 'excl') ? cell * 0.21 : cell * 0.02;
+        this._hangLeft[kind] = this.geom.w + 8 + HANG_EXTRA + 5 + halfInk + outShift - fx * cell;
         void fx;
       });
       this._updateQuoteVars(ctx, F);

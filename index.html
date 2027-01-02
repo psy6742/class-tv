@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#E7F4FF">
 <title>교실 화면</title>
-<meta name="app-version" content="1.9.0">
+<meta name="app-version" content="2.0.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=190">
+<link rel="stylesheet" href="css/style.css?v=200">
+<link rel="stylesheet" href="css/race42.css?v=200">
 </head>
 <body data-screen="morning">
 <div id="stage">
@@ -260,6 +261,16 @@
       <button class="pk-tab" data-pmode="group">모둠 뽑기</button>
       <button class="pk-tab" data-pmode="pair">짝 뽑기</button>
     </div>
+    <button class="pk-absentbtn" id="pkAbsentBtn" title="오늘 결석한 친구를 빼고 뽑기 — 한 명·모둠·짝·🏁 순서 정하기 모두에 적용"><span class="em">🙋</span>오늘 결석 제외 <b id="pkAbsentCount">0</b></button>
+    <div class="pk-absent" id="pkAbsent" hidden>
+      <div class="pk-absent-head">
+        <b>오늘 결석 제외</b>
+        <span class="pk-absent-hint">이름을 누르면 제외 · 다시 누르면 복원 — 한 명·모둠·짝·🏁 순서 정하기 모두에 똑같이 적용돼요</span>
+        <button class="pk-absent-x" id="pkAbsentClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="pk-absent-list" id="pkAbsentList"></div>
+      <div class="pk-absent-foot"><button class="pk-absent-reset" id="pkAbsentReset">결석 제외 모두 해제</button></div>
+    </div>
 
     <div class="pk-shuffle-tag" id="pkShuffleTag" hidden></div>
 
@@ -509,6 +520,16 @@
       </div>
     </div>
     <div class="ckl-bar">
+      <div class="ckl-modeseg" id="cklModeSeg">
+        <button class="ckl-modebtn on" data-cklmode="student">학생별</button>
+        <button class="ckl-modebtn" data-cklmode="group">모둠별</button>
+      </div>
+      <div class="ckl-gcount" id="cklGroupCount" hidden>
+        <span class="lb">모둠 수</span>
+        <button class="ckl-gbtn" id="cklGroupMinus" aria-label="모둠 줄이기">−</button>
+        <span class="num" id="cklGroupNum">4</span>
+        <button class="ckl-gbtn" id="cklGroupPlus" aria-label="모둠 늘리기">＋</button>
+      </div>
       <div class="ckl-filters" id="cklFilters">
         <button class="ckl-fbtn on" data-cklfilter="all">전체</button>
         <button class="ckl-fbtn" data-cklfilter="todo">미체크</button>
@@ -629,10 +650,6 @@
         <button class="tbtn" id="chkClear" title="전체 지우기">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/></svg><span id="chkClearLabel">전체 지우기</span>
         </button>
-        <div class="tsep"></div>
-        <button class="tbtn" id="chkClose" title="닫기">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>닫기
-        </button>
       </div>
     </div>
   </section>
@@ -676,11 +693,28 @@
     <button data-scr="notice">📢 공지</button>
   </div>
 
-  <!-- 🏁 순서 정하기 (난장판 달리기 race42.html) 전체화면 오버레이 -->
-  <div class="r42-overlay" id="race42Overlay" hidden>
-    <iframe id="race42Frame" class="r42-frame" title="순서 정하기 (난장판 달리기)" allow="fullscreen; autoplay"></iframe>
-    <button class="r42-back" id="race42Back" title="교실 화면으로 돌아가기">← 교실 화면으로</button>
-  </div>
+  <!-- ═══════════ 🏁 순서 정하기 — 한 명 뽑기 → Race42 내장 (난장판 달리기 V42) ═══════════ -->
+  <section class="screen scr-race42" id="scr-race42" aria-label="순서 정하기 난장판 달리기">
+<div id=artboard aria-hidden=true><div id=sky></div><svg width="1816" height="866" viewBox="0 0 1816 866">
+<defs><linearGradient id="rubber" x2="0" y2="1"><stop stop-color="#f73122"/><stop offset="1" stop-color="#ff5231"/></linearGradient><filter id="grain"><feTurbulence baseFrequency=".54" numOctaves="3" stitchTiles="stitch"/></filter></defs>
+<path fill="#00b590" stroke="#07304a" stroke-width="7" d="M-8 476 Q18 448 50 471 Q75 423 111 454 Q148 417 194 459 Q210 444 233 467 Q287 444 304 476 Q334 446 377 472 Q399 455 431 474 Q474 436 508 468 Q545 435 577 466 Q605 440 634 457 Q665 418 704 441 Q749 399 783 453 Q815 426 837 459 Q885 418 917 449 Q966 395 1022 439 L1826 388 V650 H-8Z"/>
+<path fill="url(#rubber)" stroke="#14233a" stroke-width="6" d="M-10 556 Q587 477 1830 482 V885 H-10Z"/>
+<g fill="none" stroke="#fff1c5" stroke-width="10">
+<path d="M-10 563 Q580 485 1830 490"/><path d="M-10 629 Q544 536 1830 538"/><path d="M-10 705 Q508 587 1830 586"/><path d="M-10 791 Q472 638 1830 634"/><path d="M-10 887 Q436 689 1830 682"/><path d="M-10 993 Q400 740 1830 730"/><path d="M-10 1109 Q364 791 1830 778"/></g><path fill="#009e90" stroke="#1f2540" stroke-width="7" d="M-8 846 Q33 796 78 824 Q146 764 217 833 Q258 814 288 851 Q346 824 395 872 L651 879 Q715 832 772 859 Q831 810 892 849 Q936 812 990 855 Q1034 825 1092 854 L1820 819 V880 H-8Z"/>
+<rect y="490" width="1816" height="376" filter="url(#grain)" opacity=".13"/></svg></div><img id=cheerSheet hidden src="assets/race42/cheer-sheet.webp"><canvas id=garden></canvas><canvas id=world></canvas><canvas id=labels></canvas>
+<div id=tools><button id=pause hidden>Ⅱ 일시정지</button><button id=resetRace hidden>⌂ 처음으로</button><button id=sound>♫ 소리 켜짐</button><span id=picker><button id=pickMusic aria-expanded="false" aria-controls="tracks">노래선택 ▼</button><span id=tracks role=group aria-label="노래선택"><button id=songOne aria-pressed=true title="The Great Chase">심플1</button><button id=songThree aria-pressed=false>심플2</button><button id=songTwo aria-pressed=false>가사1</button></span></span></div>
+<dialog id=ask aria-label="처음으로 돌아갈까요? 이번 경기를 종료합니다. 참가자 명단은 그대로 유지돼요."><button id=exitRace>처음으로</button><button id=cancelExit autofocus>취소</button></dialog>
+<img alt="전국놀이자랑" id=clubLogo src="assets/race42/club-logo.png"><div id=lobby><div id=hero><b></b><h1><span>난장판</span><br>달리기!</h1></div>
+<section class=panel id=reg><header><h2>참가자 등록</h2><button id=reloadRoster type=button title="class-tv 학생 명단(오늘 결석 제외)을 다시 불러와요">↻ 명단 다시 불러오기</button><strong id=num></strong></header><label>게임 제목 <small>(선택)</small><input id="gameName" maxlength="40" placeholder="예) 보드게임 선택 순서"></label>
+<div id=quick><button id=five type=button>5명</button><button id=ten type=button>10명</button><button id=twenty type=button>20명</button><button id=thirty type=button>30명</button><button type=button id=autoNumber>번호 자동입력</button></div>
+<footer><button id=add>＋ 한 명 추가</button><button id=minusOne>－ 한 명 줄이기</button><button id=batch>명단 붙여넣기</button></footer><div id=rows></div><div id="timeRow" role="group" aria-label="경기 시간"><span class="tlab">⏱ 경기 시간</span><button type=button data-dur="10">10초</button><button type=button data-dur="15">15초</button><button type=button data-dur="20">20초</button><button type=button data-dur="30" class="on" aria-pressed="true">30초</button><button type=button data-dur="45">45초</button><button type=button data-dur="60">60초</button></div>
+<button class=primary id=start>경기 시작　▶</button><center><small id=hint>약 1분 · 최대 30명 · 빈칸은 제외해요</small></center></section></div>
+<dialog id=bulk><h2>명단 붙여넣기</h2><p>줄바꿈 또는 쉼표로 구분해 주세요.</p><textarea id=names placeholder="김하늘 여&#10;이우주 남"></textarea><button onclick="bulk.close()">취소</button> <button id=apply>명단 교체</button></dialog>
+<section id=race hidden><div id=raceStats><div id=hud><b><span></span></b><strong><span id=clock></span></strong><strong><span id=r42stage></span></strong></div><div id=board aria-label="실시간 순위"></div></div><div id=count></div><div id=news hidden></div></section>
+<section class=panel id=result hidden><div id=pictureArea><canvas id=sheet aria-label="최종 순위표"></canvas></div><div id=actions><button id=save>순위표 저장 ↓ PNG</button><button id=csvSave>CSV 저장</button> <button class=primary id=again>다시 달리기 ▶</button> <button id="goHome" style="border:3px solid #432144;font-size:clamp(18px,calc(1.65 * var(--r42w)),36px);margin-left:6px">⌂ 처음으로</button></div></section>
+<audio loop id=readyLoop src="assets/race42/ready-loop.mp3"></audio><audio loop id=bg src="assets/race42/bg.mp3"></audio>
+
+  </section>
 
   <div class="toast" id="toast" hidden></div>
 
@@ -688,6 +722,7 @@
   <div id="settingsModal" class="modal" hidden></div>
 </div>
 
-<script type="module" src="js/app.js?v=190"></script>
+<script src="js/vendor/three.min.js"></script>
+<script type="module" src="js/app.js?v=200"></script>
 </body>
 </html>

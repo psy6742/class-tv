@@ -80,7 +80,8 @@ export class Chalkboard {
     $('#chkFontUp').addEventListener('click', () => this._sizeBy(12));
     $('#chkUndo').addEventListener('click', () => this.undo());
     $('#chkClear').addEventListener('click', () => this._onClearClick());
-    $('#chkClose').addEventListener('click', () => { this._commitEdit(); this.onClose(); });
+    const chkCloseBtn = $('#chkClose');      // v2.0: 칠판도 왼쪽 레일을 그대로 남기고 닫기 버튼은 없앴다 (다른 메뉴를 누르면 바로 이동)
+    if (chkCloseBtn) chkCloseBtn.addEventListener('click', () => { this._commitEdit(); this.onClose(); });
 
     // 캔버스(그리기)
     this.canvas.addEventListener('pointerdown', e => this._down(e));

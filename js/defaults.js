@@ -1,7 +1,7 @@
 /* defaults.js — 기본 설정값과 가상 예시 자료 (실제 학생·학교 정보 아님) */
 import { deepClone } from './util.js';
 
-export const APP_VERSION = '1.9.0';
+export const APP_VERSION = '2.0.0';
 export const STORAGE_KEY = 'class-tv:v1';
 
 /* 등원 대시보드·학급일지와 같은 날씨·미세먼지 중계 Worker (같은 사용자의 공개 Worker).
@@ -19,6 +19,11 @@ export const ZONE_SLOTS = [
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+/* v2.0 단색 파스텔 무드 테마 (기본 파스텔·사계절 자동과 함께 기분에 따라 고른다) */
+export const MOOD_THEMES = ['butter', 'mint', 'lavender', 'cloud', 'oatmeal'];
+export const MOOD_LABEL = { butter: '🧈 버터 크림', mint: '🌿 세이지 민트', lavender: '🫐 라벤더 미스트', cloud: '☁️ 클라우드 그레이', oatmeal: '🥣 오트밀 베이지' };
+export const THEME_MODES = ['basic', 'season', ...MOOD_THEMES];
+export function isMoodTheme(m) { return MOOD_THEMES.includes(m); }
 export const SEASON_LABEL = { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' };
 
 /** 월(0~11) → 계절: 3~5 봄 · 6~8 여름 · 9~11 가을 · 12~2 겨울 */
@@ -152,7 +157,7 @@ export function defaultSettings() {
       showPlaces: true,
     },
     theme: {
-      mode: 'basic',       // basic | season
+      mode: 'basic',       // basic | season | butter | mint | lavender | cloud | oatmeal
       force: '',           // '' | spring | summer | autumn | winter (확인용 강제 계절)
     },
     clock: {
@@ -266,7 +271,7 @@ export function normalizeSettings(raw) {
   if (typeof d.dismissal.showPlaces !== 'boolean') d.dismissal.showPlaces = true;
 
   if (!isObj(d.theme)) d.theme = { mode: 'basic', force: '' };
-  if (!['basic', 'season'].includes(d.theme.mode)) d.theme.mode = 'basic';
+  if (!['basic', 'season', 'butter', 'mint', 'lavender', 'cloud', 'oatmeal'].includes(d.theme.mode)) d.theme.mode = 'basic';
   if (!['', ...SEASONS].includes(d.theme.force)) d.theme.force = '';
   if (!isObj(d.clock)) d.clock = { mode: 'analog', timeFormat: '24' };
   if (!['analog', 'digital'].includes(d.clock.mode)) d.clock.mode = 'analog';
