@@ -81,9 +81,13 @@
 .dr-res-btns .btn{min-width:132px}
 
 /* ══════ v2.1 이식 보정 — class-tv 1600×900 무대 안에서 3단 레이아웃 ══════ */
-.scr-drop{inset:14px 22px 16px 172px;background:#201D18;border:3px solid #E7C78E;border-radius:26px;overflow:hidden;box-shadow:0 24px 48px -26px rgba(20,14,6,.6);}
-.scr-drop.active{display:flex;flex-direction:column;}
+/* v2.3 — .scr-drop 은 화면 전체(사계절 배경 레이어가 잘리지 않게 overflow:visible) 로 두고,
+   짙은 테두리 프레임(.dr-frame)만 안쪽에 둔다. */
+.scr-drop{background:transparent;overflow:visible;}
+.scr-drop .dr-frame{position:absolute;left:20px;top:14px;right:22px;bottom:16px;display:flex;flex-direction:column;background:#201D18;border:3px solid #E7C78E;border-radius:26px;overflow:hidden;box-shadow:0 24px 48px -26px rgba(20,14,6,.6);}
+.scr-drop.active{display:block;}
 .scr-drop .dr-layout{flex:1;min-height:0;display:flex;min-width:0;}
+.scr-drop .dr-ctrl{flex:none;}
 .scr-drop .dr-map-head{font-size:18px;padding:12px 12px 8px;gap:7px;color:#F6E9CF;font-weight:700;display:flex;align-items:center;white-space:nowrap;flex:none;}
 .scr-drop .dr-map-ico{font-size:21px;}
 .scr-drop .dr-badge{font-size:19px;padding:7px 16px;}

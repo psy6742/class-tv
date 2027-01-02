@@ -1481,7 +1481,7 @@ body[data-screen="dismissal"] .ckl-rem .ckl-rem-item .n{display:inline;padding-l
 .rc-mbtn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:54px;padding:0 28px;border-radius:999px;font-size:27px;line-height:1;color:#fff;background:linear-gradient(180deg,#FFC24D,#FF8F2B);box-shadow:0 12px 22px -12px rgba(230,120,10,.9);}
 .rc-mbtn.close{background:#FFFFFF;border:3px solid var(--pill-border);color:var(--ink-3);box-shadow:none;}
 
-/* 🏁 순서 정하기(race42.html — 난장판 달리기) 전체화면 오버레이 */
+/* 🏁 순서 정하기(우당탕탕 달리기) 버튼·화면 스타일 */
 .r42-overlay{position:absolute;inset:0;z-index:90;background:#92d958;}
 .r42-frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;}
 .r42-back{position:absolute;left:16px;top:14px;z-index:5;display:inline-flex;align-items:center;gap:6px;height:54px;padding:0 22px 0 12px;border-radius:999px;
@@ -2213,16 +2213,110 @@ body.theme-season .scr-break .br-ring svg circle:first-of-type{stroke:rgba(255,2
 .scr-drop .dr-c-btn.dr-back{padding:11px 22px;font-size:20px;background:#3D372E;color:#FFE9BE;border:1.5px solid #7A6950;box-shadow:none;}
 .scr-drop .dr-c-btn.dr-back:hover:not(:disabled){background:#4B4338;}
 
-/* ───────── ⑦-2 Race42 (난장판 달리기) 상단 우측 도구 줄 — ‹ 한 명 뽑기 ───────── */
-.scr-race42 #tools>button#race42Back{display:inline-flex!important;align-items:center;justify-content:center;width:auto!important;min-width:0!important;
-  height:auto!important;aspect-ratio:auto!important;padding:.36em .72em!important;font-size:1em!important;line-height:1.15!important;white-space:nowrap!important;
-  border-radius:.62em!important;border:2px solid #9A5B00!important;background:linear-gradient(180deg,#FFE98A 0%,#FFC93C 100%)!important;color:#5A2A00!important;
-  box-shadow:0 3px #A96200!important;transform:none!important;clip-path:none!important;isolation:auto!important;font-style:italic;font-weight:900;letter-spacing:-.03em;z-index:7;filter:none;}
-.scr-race42 #tools>button#race42Back::before{display:none!important;}
-.scr-race42 #tools>button#race42Back:hover{filter:brightness(1.05)!important;transform:translateY(-1px)!important;}
-
 /* ───────── ⑧ 정글 드롭 — 사계절 테마 바깥 바탕에 은은한 blur + 반투명 베일 ───────── */
 body.theme-season[data-screen="drop"] .screen::before{filter:blur(11px) saturate(1.06);transform:scale(1.05);}
 body.theme-season[data-screen="drop"] .screen::after{content:'';position:absolute;left:-152px;top:0;width:1600px;height:900px;z-index:-1;pointer-events:none;
   background:linear-gradient(180deg,rgba(255,255,255,.58) 0%,rgba(255,255,255,.46) 100%);}
 body.theme-season .scr-drop{inset:20px 30px 22px 196px;}
+
+/* ══════════════════════════════════════════════════════════════════════
+   v2.3 — ① (타이머·파이 빠른 째깍+강렬 종료음 · 코드/audio.js) ② 디지털 시계 날짜·효과
+          ③ 사계절 정글 드롭 바탕 ④ 시상대 확대 ⑤ 조사(코드/guest-race.js) ⑥ 고화질 16종
+          ⑦ 순서 정하기 선택 팝업 정중앙 ⑧ 룰렛 회전 중 ? ⑨ 체크 완료 동그라미 제거
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ───────── ③ 사계절 테마 정글 드롭 — 바깥 테두리·배경에 흐린 사계절 사진이 확실히 보이게 ───────── */
+.scr-drop{background:transparent;overflow:visible;}
+body.theme-season[data-screen="drop"] .screen.scr-drop::before{background-position:center !important;background-size:cover !important;background-repeat:no-repeat !important;filter:blur(11px) saturate(1.12) brightness(1.02);transform:scale(1.05);}
+body.theme-season[data-screen="drop"] .screen.scr-drop::after{content:'';position:absolute;left:-152px;top:0;width:1600px;height:900px;z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,.28) 100%);}
+body.theme-season[data-screen="drop"] .scr-drop{inset:0 0 0 152px;}
+body.theme-season .scr-drop .dr-frame{left:76px;top:30px;right:54px;bottom:32px;border-color:rgba(255,255,255,.94);
+  box-shadow:0 0 0 4px rgba(255,255,255,.88),0 26px 52px -24px rgba(20,14,6,.46);}
+
+/* ───────── ② 디지털 시계 — 날짜·요일 크게 + 시·분·초 톤 효과 ───────── */
+.scr-clock .ck-digital{display:flex;flex-direction:column;align-items:center;gap:20px;}
+.scr-clock .ck-hms{display:inline-flex;align-items:baseline;justify-content:center;font-size:210px;line-height:1;color:var(--ink);letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.scr-clock .ck-hms .ck-unit{display:inline-block;line-height:1;}
+.scr-clock .ck-hms .ck-hh{color:var(--ink);}
+.scr-clock .ck-hms .ck-mm{color:var(--accent-text);}
+.scr-clock .ck-hms .ck-colon{display:inline-block;margin:0 8px 0 6px;font-size:.86em;color:var(--accent);line-height:1;transform:translateY(-.05em);animation:ckColonBlink 1s ease-in-out infinite;}
+@keyframes ckColonBlink{0%,100%{opacity:1;}50%{opacity:.2;}}
+.scr-clock .ck-hms .ck-ss{display:inline-flex;align-items:center;justify-content:center;min-width:1.42em;height:1.02em;margin-left:14px;padding:0 .06em .04em;border-radius:.24em;font-size:.6em;line-height:1;
+  background:linear-gradient(180deg,var(--accent-2) 0%,var(--accent) 100%);color:#fff;letter-spacing:.02em;
+  box-shadow:0 16px 30px -16px var(--accent-shadow),inset 0 3px 0 rgba(255,255,255,.42),inset 0 -4px 0 rgba(0,0,0,.10);text-shadow:0 2px 0 rgba(0,0,0,.14);transform:translateY(-.14em);}
+.scr-clock .ck-date{display:inline-flex;align-items:center;gap:16px;font-size:58px;font-weight:700;color:var(--ink);line-height:1.1;letter-spacing:-1px;white-space:nowrap;}
+.scr-clock .ck-date .ck-md{color:var(--ink);}
+.scr-clock .ck-date .ck-wd{display:inline-flex;align-items:center;justify-content:center;min-width:176px;padding:6px 26px 9px;border-radius:999px;background:var(--accent-soft);border:4px solid var(--accent-border);color:var(--accent-text);font-size:48px;font-weight:700;line-height:1.05;box-shadow:0 12px 24px -18px var(--card-shadow);}
+body.theme-season .scr-clock .ck-date .ck-md,
+body.theme-season .scr-clock .ck-date .ck-wd,
+body.theme-season .scr-clock .ck-hms .ck-hh,
+body.theme-season .scr-clock .ck-hms .ck-mm{text-shadow:0 2px 0 rgba(255,255,255,.95),0 0 10px rgba(255,255,255,.85);}
+body.theme-season .scr-clock .ck-hms .ck-ss{text-shadow:0 2px 0 rgba(0,0,0,.14);}
+
+/* ───────── ⑨ 체크 완료 칸 — 빈 동그라미 테두리·배경 흔적 제거, ✅만 깨끗하게 ───────── */
+.scr-checklist .ckl-card.done .ckl-mark,
+.scr-checklist .ckl-gcard.done .ckl-mark{background:transparent !important;border-color:transparent !important;box-shadow:none !important;}
+.scr-checklist .ckl-card.done .ckl-mark .ckl-emoji{display:inline-block;font-size:1.45em;filter:drop-shadow(0 2px 2px rgba(30,90,60,.22));}
+
+/* ───────── ⑦ 순서 정하기 선택 팝업(한 명·모둠) — 스테이지(콘텐츠 영역) 정중앙 ───────── */
+.scr-pick .pk-chooser{position:fixed;left:calc(50% + 76px);top:50%;transform:translate(-50%,-50%);width:940px;z-index:60;}
+.scr-pick .pk-chooser-btns.cols3{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
+.scr-pick .pk-choose.animals{border-color:#9ED9B4;background:#EEF9F1;}
+.scr-pick .pk-choose.cars{border-color:#A9D2F5;background:#EEF6FE;}
+.scr-pick .pk-choose.roulette{border-color:#CBB6F2;background:#F4EFFD;}
+.scr-pick .pk-choose.animals:hover{background:#DEF3E5;}
+.scr-pick .pk-choose.cars:hover{background:#DFEEFC;}
+.scr-pick .pk-choose.roulette:hover{background:#EAE0FB;}
+
+/* ───────── ⑧ 룰렛 회전 중 중앙 ? ───────── */
+.rc-wheelbox #rcSpin.spin-q{font-size:76px;line-height:1;padding-bottom:6px;color:#7C4DE0;
+  background:radial-gradient(circle at 38% 32%,#FFFFFF 0%,#F7F0FF 72%,#EAD9FF 100%);border-color:#FFFFFF;
+  box-shadow:0 10px 24px -6px rgba(90,60,170,.5),inset 0 0 0 4px #D9C4FF,0 0 0 6px rgba(255,255,255,.6);
+  animation:rcQPop .5s ease-in-out infinite alternate;}
+.rc-wheelbox #rcSpin.spin-q:disabled{opacity:1;cursor:default;}
+@keyframes rcQPop{0%{transform:translate(-50%,-50%) scale(.92) rotate(-4deg);}100%{transform:translate(-50%,-50%) scale(1.08) rotate(4deg);}}
+
+/* ───────── ④ 시상대 팝업 — 게임 스테이지 크기만큼 확대 + 큰 이름 알약 ───────── */
+.rc-guest .pk-result{padding:82px 16px 14px 190px;}     /* 왼쪽 레일(12~138)·상단 버튼(∼76)을 가리지 않는 안전 영역 */
+.rc-guest .pk-result .pod-card{width:100%;max-width:1350px;max-height:804px;padding:12px 16px 12px;gap:6px;border-radius:34px;border-width:4px;}
+.rc-guest .pk-result .pod-card .pod-close{width:44px;height:44px;font-size:19px;right:14px;top:12px;}
+.rc-guest .pod-head{gap:3px;}
+.rc-guest .pod-title{font-size:40px;padding:2px 34px 4px;border-radius:16px;border-width:3px;box-shadow:0 0 0 3px #fff,0 5px 14px rgba(50,90,150,.22);}
+.rc-guest .pk-result .pod-win{font-size:21px;padding:2px 20px 3px;border-width:2px;}
+.rc-guest .pod-scene{padding:2px 2px 0;}
+/* 세로 비율을 조금 조여 같은 높이에서 캐릭터를 더 크게 — 풍선·그루터기는 그 비례를 유지 */
+.rc-guest .pod-unit{padding-top:calc(var(--ch) * 0.10);}
+.rc-guest .pod-balloon{width:calc(var(--ch) * 0.36);height:calc(var(--ch) * 0.42);font-size:calc(var(--ch) * 0.22);margin-bottom:calc(var(--ch) * 0.045);}
+.rc-guest .pod-balloon::after{bottom:calc(var(--ch) * -0.075);height:calc(var(--ch) * 0.075);}
+.rc-guest .pod-char{margin-bottom:calc(var(--ch) * -0.02);}
+.rc-guest .pod-stump{height:var(--sh, calc(var(--ch) * 0.44));border-radius:8px 8px 12px 12px;}
+.rc-guest .pod-stump::before{top:calc(var(--ch) * -0.035);height:calc(var(--ch) * 0.07);}
+.rc-guest .pod-rk{font-size:calc(var(--ch) * 0.30);margin-top:calc(var(--ch) * 0.03);}
+.rc-guest .pod-col[data-rank="1"] .pod-unit::before{top:0;font-size:calc(var(--ch) * 0.27);}
+.rc-guest .pod-name{margin-top:4px;font-size:var(--nfs,26px);padding:2px 16px 3px;max-width:98%;line-height:1.2;border-width:2px;}
+.rc-guest .pod-members{margin-top:5px;width:100%;gap:4px 3px;padding:4px 4px;border-radius:14px;border-width:2px;}
+.rc-guest .pm-chip{font-size:var(--mfs,18px);padding:1px 6px 2px;border-width:1.5px;line-height:1.18;}
+.rc-guest .pod-btns{margin-top:5px;gap:12px;}
+.rc-guest .pod-btns .btn{min-width:190px;font-size:27px;padding:10px 32px;border-radius:999px;}
+
+
+/* ───────── 🏃 우당탕탕 달리기 (race.html iframe 내장 — 순서 정하기, v2.3) ───────── */
+.scr-race42.scr-udang{background:#eae5d6 !important;overflow:hidden;}
+.scr-race42.scr-udang::before, .scr-race42.scr-udang::after{display:none !important;}
+.scr-udang .udang-frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#eae5d6;}
+.scr-udang .ud-pop{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(16,24,48,.46);}
+.scr-udang .ud-pop[hidden]{display:none;}
+.scr-udang .ud-pop-card{width:1020px;max-width:calc(100% - 80px);max-height:calc(100% - 80px);display:flex;flex-direction:column;gap:10px;background:#fffdf6;border:3px solid #2b3a55;border-radius:26px;box-shadow:0 26px 60px -22px rgba(10,18,40,.55);padding:22px 26px 20px;}
+.scr-udang .ud-pop-head{display:flex;align-items:center;justify-content:space-between;font-size:26px;color:#1f2f4a;}
+.scr-udang .ud-pop-head button{width:44px;height:44px;border-radius:50%;border:2px solid #c9d6ea;background:#fff;font-size:20px;color:#36517a;cursor:pointer;}
+.scr-udang .ud-pop-note{font-size:17px;color:#5b6f8e;}
+.scr-udang .ud-pop-list{display:flex;flex-wrap:wrap;gap:8px;overflow:auto;padding:6px 4px 6px 2px;max-height:520px;}
+.scr-udang .ud-chip{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;border:2px solid #bfe0f6;background:#eff8ff;color:#1d4f7a;font-size:19px;font-weight:700;font-family:inherit;cursor:pointer;}
+.scr-udang .ud-chip b{font-size:16px;opacity:.75;}
+.scr-udang .ud-chip .mark{font-size:14px;padding:1px 8px;border-radius:999px;background:#d7f2e2;color:#1e7a4d;}
+.scr-udang .ud-chip.off{border-color:#f0c4c4;background:#fff0f0;color:#9b3a3a;text-decoration:line-through;opacity:.8;}
+.scr-udang .ud-chip.off .mark{background:#ffdcdc;color:#a23030;}
+.scr-udang .ud-pop-foot{display:flex;align-items:center;justify-content:space-between;font-size:18px;color:#3b4d6b;}
+.scr-udang .ud-pop-foot button{padding:9px 18px;border-radius:999px;border:2px solid #bcd0ea;background:#fff;font-size:18px;font-weight:700;font-family:inherit;color:#2a4873;cursor:pointer;}
+.scr-udang .ud-pop-list .pk-empty{font-size:18px;color:#68798a;padding:18px;}

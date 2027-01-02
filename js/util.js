@@ -114,6 +114,39 @@ export function highlightBrackets(text) {
   return out;
 }
 
+/** 한국어 받침 판별 — 마지막 글자가 받침을 가지면 true (한글 음절 유니코드 규칙) */
+export function hasBatchim(word) {
+  const s = String(word == null ? '' : word).trim();
+  if (!s) return false;
+  const ch = s[s.length - 1];
+  const c = ch.charCodeAt(0);
+  if (c >= 0xAC00 && c <= 0xD7A3) return ((c - 0xAC00) % 28) !== 0;
+  if (ch >= '0' && ch <= '9') return [true, true, false, true, false, false, true, true, true, false][Number(ch)];   // 영·일·삼·육·칠·팔 = 받침 있음
+  if (/[A-Za-z]/.test(ch)) return !/[aeiouAEIOU]/.test(ch);
+  return false;
+}
+/**
+ * 한국어 조사 자동 선택 — josa('1모둠', '이/가') → '이'
+ * pair 예: '이/가' · '은/는' · '을/를' · '와/과' · '으로/로' · '이었/였' · '아/야'
+ * 숫자·영문·이모지로 끝나도 위 받침 판별을 따른다.
+ */
+export function josa(word, pair = '이/가') {
+  const pairStr = String(pair);
+  /* [받침 있을 때, 받침 없을 때] — '와/과'처럼 표기 순서가 반대인 조사도 바로잡는다 */
+  const TABLE = { '이/가': ['이', '가'], '은/는': ['은', '는'], '을/를': ['을', '를'], '와/과': ['과', '와'], '으로/로': ['으로', '로'], '이었/였': ['이었', '였'], '아/야': ['아', '야'] };
+  const t = TABLE[pairStr] || pairStr.split('/');
+  const withB = t[0], noB = t.length > 1 ? t[1] : t[0];
+  const s = String(word == null ? '' : word).trim();
+  if (!s) return noB;
+  if (pairStr === '으로/로') {
+    const last = s[s.length - 1]; const c = last.charCodeAt(0);
+    const isHangul = c >= 0xAC00 && c <= 0xD7A3;
+    const jong = isHangul ? (c - 0xAC00) % 28 : (hasBatchim(s) ? 1 : 0);
+    return jong === 0 || jong === 8 ? noB : withB;       // 받침 없음·리을(ㄹ)은 '로'
+  }
+  return hasBatchim(s) ? withB : noB;
+}
+
 /** 문자열 길이를 대략 글자 수로(이모지·공백 포함) */
 export function textLen(s) { return Array.from(String(s || '')).length; }
 

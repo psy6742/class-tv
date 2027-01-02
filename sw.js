@@ -1,22 +1,19 @@
 /* 교실 화면(class-tv) 서비스워커 — 오프라인에서도 앱 껍데기를 바로 띄운다
-   v2.2: 동물 8종·자동차 8종 새 스프라이트(투명 트림) · 시상대 안착+모둠원 이름 카드 · 레일 내부 세로 세부 메뉴 · BGM 볼륨 복원 · Race42/정글 드롭 ‹ 한 명 뽑기 · 정글 드롭 사계절 배경.
+   v2.3: 고화질 스프라이트 16종(동물 8·자동차 8 — 첨부 원본에서 추출, 자동차 8대 동일 기준 높이 480px) · 시상대 확대·큰 이름 알약 · 순서 정하기 선택 팝업(모둠 3종)·정중앙 · 룰렛 회전 중 ? · 타이머 마지막 3초 빠른 째깍+강렬 종료음 · 디지털 시계 날짜·초 강조 · 정글 드롭 사계절 바탕 · 체크 완료 동그라미 제거 · 중계 조사 자동 · 🏃 우당탕탕 달리기(race.html + art/* 8개 자산) 내장 — 기존 Race42 제거.
+   v2.2: 동물 8종·자동차 8종 새 스프라이트(투명 트림) · 시상대 안착+모둠원 이름 카드 · 레일 내부 세로 세부 메뉴 · BGM 볼륨 복원 · 정글 드롭 ‹ 한 명 뽑기 · 정글 드롭 사계절 배경.
    v2.1: 순서 정하기 이식(guest-race.js — 동물 달리기·레이싱) · 🌴 정글 드롭(drop.js·drop-engine.js·css/drop.css·assets/drop PNG 3종) 추가.
-   v2.0: 테마 변수(css/style.css) · 사계절 배경 · 순서 정하기 스프라이트 · 내장 Race42(css/race42.css · js/race42.js · js/vendor/three.min.js · assets/race42 이미지) 포함.
-   Race42 오디오(assets/race42/*.mp3, 약 7MB)는 프리캐시에 넣지 않고 처음 열 때 그때 받아 캐시한다. */
-const VERSION = 'class-tv-v2.2';
+   v2.0: 테마 변수(css/style.css) · 사계절 배경 · 순서 정하기 스프라이트 포함. */
+const VERSION = 'class-tv-v2.3';
 const CACHE = VERSION;
 const ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=220',
-  './css/race42.css?v=220',
-  './css/drop.css?v=220',
-  './js/app.js?v=220',
-  './js/race42.js?v=220',
-  './js/guest-race.js?v=220',
-  './js/drop.js?v=220',
-  './js/drop-engine.js?v=220',
-  './js/vendor/three.min.js',
+  './css/style.css?v=230',
+  './css/drop.css?v=230',
+  './js/app.js?v=230',
+  './js/guest-race.js?v=230',
+  './js/drop.js?v=230',
+  './js/drop-engine.js?v=230',
   './js/util.js',
   './js/defaults.js',
   './js/store.js',
@@ -57,34 +54,25 @@ const ASSETS = [
   './assets/race/animal-7-panda.webp',
   './assets/race/animal-8-rabbit.webp',
   './assets/race/car-1-sport.webp',
-  './assets/race/car-2-purple.webp',
-  './assets/race/car-3-jeep.webp',
-  './assets/race/car-4-taxi.webp',
+  './assets/race/car-2-jeep.webp',
+  './assets/race/car-3-taxi.webp',
+  './assets/race/car-4-bus.webp',
   './assets/race/car-5-police.webp',
   './assets/race/car-6-fire.webp',
-  './assets/race/car-7-f1.webp',
-  './assets/race/car-8-beetle.webp',
+  './assets/race/car-7-ambulance.webp',
+  './assets/race/car-8-truck.webp',
   './assets/drop/raccoon.png',
   './assets/drop/monkey.png',
   './assets/drop/angry_monkey.png',
-  './assets/race42/print.webp',
-  './assets/race42/sheet.webp',
-  './assets/race42/finish.webp',
-  './assets/race42/cheer-sheet.webp',
-  './assets/race42/club-logo.png',
-  './assets/race42/ui-dialog.svg',
-  './assets/race42/ui-exit.svg',
-  './assets/race42/ui-cancel.svg',
-  './assets/race42/ui-pause.svg',
-  './assets/race42/ui-resume.svg',
-  './assets/race42/ui-home.svg',
-  './assets/race42/ui-on.svg',
-  './assets/race42/ui-off.svg',
-  './assets/race42/ui-full.svg',
-  './assets/race42/ui-title.svg',
-  './assets/race42/ui-custom.svg',
-  './assets/race42/ui-timer.svg',
-  './assets/race42/ui-section.svg',
+  './race.html?v=230',
+  './art/park.png',
+  './art/runners.png',
+  './art/special.png',
+  './art/items.png',
+  './art/walk.png',
+  './art/obstacles-v8.png',
+  './art/bird-flight.png',
+  './art/race-bgm.mp3',
 ];
 
 self.addEventListener('install', e => {

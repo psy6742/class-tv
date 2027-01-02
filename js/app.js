@@ -6,14 +6,13 @@ import { S, loadSettings, saveSettings, applySettings, patchSettings, onChange, 
 import { APP_VERSION, PHASES, PHASE_NAME, ZONE_SLOTS, defaultSettings, DAYS, SEASONS, SEASON_LABEL, MOOD_THEMES, THEME_MODES, isMoodTheme, seasonOfMonth, lastPeriodIndexOf, dismissalOfDay } from './defaults.js';
 import { refreshWeather, paintWeather, weatherState, onWeather } from './weather.js';
 import { getTodayMeal } from './meal.js';
-import { unlockAudio, chime, BuiltinMelody, tickSound, signalSound, focusBell } from './audio.js';
+import { unlockAudio, chime, BuiltinMelody, tickSound, countdownTickSound, timerEndSound, signalSound, focusBell } from './audio.js';
 import { Chalkboard, CHALK_COLORS } from './chalk.js';
 import { NoiseMeter, NOISE_YEL, NOISE_RED } from './noise.js';
 import { Scoreboard } from './scoreboard.js';
 import { WritingPad } from './writing.js';
 import { SettingsUI } from './settings.js';
 import { RaceScreen, sampleScenarios as raceEngineSample } from './race.js';
-import { initRace42 } from './race42.js';
 import { initDropGame } from './drop.js';
 
 /* ══════════════ 0. 화면 맞춤(스케일) ══════════════ */
@@ -46,7 +45,9 @@ let mealDay = '';
 let toastTimer = null;
 
 /* 타이머 상태 (숫자·파이 공용) */
-const tstate = { total: 180, remain: 180, running: false, endAt: 0, done: false, tab: 'timer', lastQuick: 3, tickMark: 0 };
+const tstate = { total: 180, remain: 180, running: false, endAt: 0, done: false, tab: 'timer', lastQuick: 3, tickMark: 0, nextTickAt: 0, inFinal: false, tickCount: 0 };
+/* 마지막 3초 빠른 째깍 상태 초기화 — 일시정지·리셋·화면 이탈 때 즉시 멈춘다 */
+function resetTimerTicker() { tstate.tickMark = 0; tstate.nextTickAt = 0; tstate.inFinal = false; }
 /* 스톱워치 */
 const sw = { acc: 0, running: false, startAt: 0, laps: [] };
 /* 점심 카운트다운 */
@@ -131,8 +132,9 @@ function showScreen(id, opts = {}) {
   const prev = current && SCREEN_IDS.includes(current) ? current : '';
 
   // 떠나는 화면 정리
+  if (prev === 'timer' && id !== 'timer') resetTimerTicker();     // v2.3 — 타이머 화면을 떠나면 마지막 3초 째깍 즉시 멈춤
   if (prev === 'noise' && id !== 'noise' && noiseMeter) noiseMeter.close();
-  if (prev === 'race42' && id !== 'race42' && race42) race42.leave();
+  if (prev === 'race42' && id !== 'race42') leaveUdang();
   if (prev === 'drop' && id !== 'drop' && dropGame) dropGame.leave();
   if (prev === 'race' && id !== 'race' && raceScreen) raceScreen.leave();
   if (prev === 'notice' && id !== 'notice') commitNoticeEdit();
@@ -160,7 +162,7 @@ function showScreen(id, opts = {}) {
   else if (id === 'writing') { if (writingPad) writingPad.enter(); }
   else if (id === 'notice') renderNotice();
   else if (id === 'clock') enterClock();
-  else if (id === 'race42') { syncRace42Roster(); if (race42) race42.enter(); }
+  else if (id === 'race42') { enterUdang(); }
   else if (id === 'drop') { syncDropRoster(); if (dropGame) dropGame.enter(); }
   else if (id === 'chalk') { /* 칠판은 그대로 */ }
   syncAutoBtn();
@@ -918,6 +920,8 @@ function setTimerTotal(sec) {
   tstate.running = false;
   tstate.done = false;
   tstate.tickMark = 0;
+  tstate.nextTickAt = 0;
+  tstate.inFinal = false;
   if (!$('#pieSvg')._built) buildPieDial(); else updatePieDial();
   // 빠른 버튼 강조
   const m = sec % 60 === 0 ? sec / 60 : 0;
@@ -935,18 +939,22 @@ function timerStart() {
   tstate.tickMark = 0;
   tstate.running = true;
   tstate.endAt = performance.now() + tstate.remain * 1000;
+  tstate.tickCount = 0;
+  resetTimerTicker();
   paintTimer();
 }
 function timerPause() {
   if (!tstate.running) return;
   tstate.remain = Math.max(0, (tstate.endAt - performance.now()) / 1000);
   tstate.running = false;
+  resetTimerTicker();
   paintTimer();
 }
 function timerReset() {
   tstate.running = false;
   tstate.done = false;
-  tstate.tickMark = 0;
+  tstate.tickCount = 0;
+  resetTimerTicker();
   tstate.remain = tstate.total;
   paintTimer();
 }
@@ -958,14 +966,26 @@ function timerTick() {
     tstate.remain = 0;
     tstate.running = false;
     tstate.done = true;
-    tstate.tickMark = 0;
-    if (S.settings.chime) chime('end');
+    resetTimerTicker();
+    if (S.settings.chime) timerEndSound();     // v2.3 — 0초 순간 강렬한 종료음 1회
   } else {
     tstate.remain = remain;
     const secLeft = Math.ceil(remain);
-    if (secLeft >= 1 && secLeft <= 3 && tstate.tickMark !== secLeft) {   // 3·2·1초 전 째깍째깍
-      tstate.tickMark = secLeft;
-      if (S.settings.chime) tickSound(secLeft);
+    /* v2.3 — 남은 시간 3초 이하부터 0초까지 빠른 째깍(3초부터 살짝 가속)을 끊이지 않게.
+       일시정지·리셋·화면 이탈·소리 OFF면 울리지 않는다. */
+    if (remain <= 3 && current === 'timer' && S.settings.chime) {
+      if (!tstate.inFinal) { tstate.inFinal = true; tstate.nextTickAt = 0; tstate.tickCount = 0; }
+      const nowMs = performance.now();
+      if (nowMs >= tstate.nextTickAt) {
+        const strength = secLeft >= 3 ? 1 : secLeft === 2 ? 1.15 : 1.3;
+        countdownTickSound(strength);
+        tstate.tickCount = (tstate.tickCount || 0) + 1;
+        tstate.tickMark = secLeft;
+        const iv = remain > 2 ? 320 : remain > 1 ? 270 : 225;   // 0.32s → 0.27s → 0.225s 가속
+        tstate.nextTickAt = nowMs + iv;
+      }
+    } else if (remain > 3) {
+      tstate.inFinal = false; tstate.nextTickAt = 0; tstate.tickMark = 0;
     }
   }
   if (current === 'timer') paintTimer();
@@ -1300,12 +1320,78 @@ function setGroupCount(n) {
   return next;
 }
 
-/* 🏁 순서 정하기 (Race42 내장 — 난장판 달리기 V42) — 왼쪽 세로 메뉴바를 그대로 두고 도구 화면으로 연다 */
+/* 🏁 순서 정하기 — 🏃 우당탕탕 달리기 (race.html iframe 내장) — 왼쪽 세로 메뉴바를 그대로 두고 도구 화면으로 연다 */
+const UDANG_SRC = 'race.html?v=230';
+let udangLoaded = false;
+function udangFrame() { return $('#udangFrame'); }
+function udangApi() {
+  const f = udangFrame();
+  try { return f && f.contentWindow && f.contentWindow.ClassRace ? f.contentWindow.ClassRace : null; } catch (e) { return null; }
+}
+/* 우당탕탕 달리기 참가 명단 ← class-tv 학생 명단(오늘 결석 제외). 번호·성별만 넘긴다(이름은 넘기지 않는다) */
+function udangRosterList() {
+  return pickPool().slice().sort((a, b) => a.no - b.no).map(s => ({ number: s.no, gender: s.gender === 'm' ? 'M' : s.gender === 'f' ? 'F' : null }));
+}
+function pushRosterToUdang() {
+  const f = udangFrame(); if (!f || !f.contentWindow) return false;
+  try { f.contentWindow.postMessage({ type: 'CLASSTOOLS_ROSTER', students: udangRosterList() }, location.origin); return true; } catch (e) { return false; }
+}
+function ensureUdangLoaded() {
+  const f = udangFrame(); if (!f) return null;
+  if (!udangLoaded) {
+    f.addEventListener('load', () => { pushRosterToUdang(); });
+    f.src = UDANG_SRC;
+    udangLoaded = true;
+  }
+  return f;
+}
+function syncRace42Roster() { pushRosterToUdang(); }
 function openRace42() {
-  if (!race42) return false;
+  if (!ensureUdangLoaded()) return false;
   showScreen('race42', { manual: true });
   return true;
 }
+function closeRace42() {
+  if (current !== 'race42') return false;
+  showScreen('pick', { manual: true, keepPick: true });
+  return true;
+}
+function enterUdang() {
+  ensureUdangLoaded();
+  const p = $('#udRosterPop'); if (p) p.hidden = true;
+  const api = udangApi(); if (api) { try { api.stopAll(); } catch (e) {} }   // 다시 열 때는 깨끗한 출발 대기 로비로
+  pushRosterToUdang();
+  setTimeout(pushRosterToUdang, 120);
+  requestAnimationFrame(() => { pushRosterToUdang(); const a2 = udangApi(); if (a2) { try { a2.stopAll(); } catch (e) {} } pushRosterToUdang(); });
+}
+function leaveUdang() {
+  const api = udangApi(); if (api) { try { api.stopAll(); } catch (e) {} }   // BGM·효과음·경기 즉시 정지
+  const p = $('#udRosterPop'); if (p) p.hidden = true;
+}
+/* 출전 명단 임시 수정(오늘 결석 제외) 팝업 — 한 명 뽑기의 ‘오늘 결석’과 같은 명단을 쓴다 */
+function updateUdRosterUI() {
+  const list = $('#udRosterList'); if (!list) return;
+  const all = (S.settings.students || []).slice().sort((a, b) => a.no - b.no);
+  list.innerHTML = all.map(st => {
+    const off = pickState.excluded.has(st.no);
+    return `<button class="ud-chip${off ? ' off' : ''}" data-udno="${st.no}" aria-pressed="${off ? 'true' : 'false'}" title="${off ? '결석 제외됨 — 누르면 복원' : '누르면 오늘 결석으로 제외'}"><b>${st.no}</b>${esc(st.name)}<span class="mark">${off ? '결석' : '출석'}</span></button>`;
+  }).join('') || '<div class="pk-empty">학생 목록이 비어 있어요</div>';
+  const cnt = $('#udRosterCnt'); if (cnt) cnt.textContent = `출전 ${all.length - pickState.excluded.size}명 / 전체 ${all.length}명`;
+}
+function toggleUdRoster(show) {
+  const p = $('#udRosterPop'); if (!p) return;
+  p.hidden = show === undefined ? !p.hidden : !show;
+  if (!p.hidden) updateUdRosterUI();
+}
+function onUdangMessage(e) {
+  const f = udangFrame();
+  if (!f || e.origin !== location.origin || e.source !== f.contentWindow) return;
+  const d = e.data || {};
+  if (d.type === 'CTV_RACE_BACK') closeRace42();
+  else if (d.type === 'CTV_ROSTER_EDIT') toggleUdRoster(true);
+}
+function udangState() { const api = udangApi(); try { return api ? api.state() : null; } catch (e) { return null; } }
+function udangCall(fn, arg) { const api = udangApi(); if (!api || typeof api[fn] !== 'function') return null; try { return api[fn](arg); } catch (e) { return null; } }
 /* 🌴 정글 드롭 — 한 명 뽑기 → 순서 정하기 선택 팝업에서 연다 */
 function openDrop() {
   if (!dropGame) return false;
@@ -1326,36 +1412,25 @@ function closeDrop() {
 function toggleOrderChooser(show) {
   const el = $('#pkOrderChooser');
   if (el) el.hidden = show === undefined ? !el.hidden : !show;
+  if (show === true) { const g = $('#pkGroupChooser'); if (g) g.hidden = true; }
 }
-function closeRace42() {
-  if (current !== 'race42') return false;
-  showScreen('pick', { manual: true, keepPick: true });
-  return true;
+/* v2.3 — 모둠 뽑기 🏁 순서 정하기 선택 팝업 (동물 달리기 · 레이싱 · 룰렛) */
+function toggleGroupChooser(show) {
+  const el = $('#pkGroupChooser');
+  if (el) el.hidden = show === undefined ? !el.hidden : !show;
+  if (show === true) { const o = $('#pkOrderChooser'); if (o) o.hidden = true; }
 }
-/* Race42 참가자 명단 ← class-tv 학생 명단(오늘 결석 제외). 설정 원본은 건드리지 않는다 */
-function syncRace42Roster() {
-  if (!race42) return;
-  const pool = pickPool().slice().sort((a, b) => a.no - b.no);
-  race42.fillRoster(pool.map(s => ({ no: s.no, name: s.name, gender: s.gender || '' })));
-}
-function onRace42RosterDelete(name) {
-  const st = (S.settings.students || []).find(s => s.name === name);
-  if (!st) return;
-  if (!pickState.excluded.has(st.no)) { pickState.excluded.add(st.no); saveExcluded(); invalidatePickResults(); }
-}
-function onRace42RosterBulk(names) {
-  const set = new Set(names);
-  (S.settings.students || []).forEach(s => { if (set.has(s.name)) pickState.excluded.delete(s.no); else pickState.excluded.add(s.no); });
-  saveExcluded(); invalidatePickResults();
-}
+const GROUP_CHOICE_THEME = { animals: 'animals', cars: 'cars', roulette: 'roulette' };
 
-/* 🏁 순서 정하기 — 지금 모둠 배정 그대로 레이스·룰렛 화면으로 */
-function openRaceFromPick() {
+/* 🏁 순서 정하기 — 지금 모둠 배정 그대로 레이스·룰렛 화면으로 (theme: animals | cars | roulette) */
+function openRaceFromPick(theme) {
   const st = pickPool();
   if (!st.length) { toast('오늘은 모두 결석 제외돼 있어요 — 결석 제외를 확인해 주세요'); return false; }
   if (!pickState.groups) pickState.groups = buildGroupsNow();
   if (!pickState.groups) return false;
+  const th = typeof theme === 'string' && GROUP_CHOICE_THEME[theme] ? GROUP_CHOICE_THEME[theme] : '';
   showScreen('race', { manual: true });
+  if (th && raceScreen) raceScreen.setTheme(th);   // enter()로 모둠·명단을 먼저 채운 뒤 테마 전환
   return true;
 }
 
@@ -1912,10 +1987,26 @@ function paintClock() {
     if (merEl.textContent !== mer) merEl.textContent = mer;
   }
   const hms = fmtHMS(now, tf);
-  const hmsEl = $('#ckHms');
-  if (hmsEl && hmsEl.textContent !== hms) hmsEl.textContent = hms;
+  /* v2.3 — 시·분·초를 각각 나눈 조각으로 갱신 (초는 강조 배지, 콜론은 부드럽게 깜빡임) */
+  const hh = pad2(tf === '12' ? (now.getHours() % 12 || 12) : now.getHours());
+  const mm = pad2(now.getMinutes()), ss = pad2(now.getSeconds());
+  const hEl = $('#ckHh'), mEl = $('#ckMm'), sEl = $('#ckSs');
+  if (hEl && mEl && sEl) {
+    if (hEl.textContent !== hh) hEl.textContent = hh;
+    if (mEl.textContent !== mm) mEl.textContent = mm;
+    if (sEl.textContent !== ss) sEl.textContent = ss;
+  } else {
+    const hmsEl = $('#ckHms');
+    if (hmsEl && hmsEl.textContent !== hms) hmsEl.textContent = hms;
+  }
   const dateEl = $('#ckDate');
-  if (dateEl && dateEl.textContent !== date) dateEl.textContent = date;
+  if (dateEl && dateEl.textContent !== date) {
+    /* v2.3 — 디지털 시계도 아날로그처럼 날짜·요일을 크고 선명하게 (요일은 강조 배지) */
+    const sp = date.lastIndexOf(' ');
+    const md = sp > 0 ? date.slice(0, sp) : date;
+    const wd = sp > 0 ? date.slice(sp + 1) : '';
+    dateEl.innerHTML = `<span class="ck-md" id="ckMd">${md}</span>${wd ? ` <span class="ck-wd" id="ckWd">${wd}</span>` : ''}`;
+  }
   const ckScr = $('#scr-clock');
   if (ckScr) ckScr.classList.toggle('h12', tf === '12');
 }
@@ -2552,7 +2643,15 @@ function bindEvents() {
   $$('#pkCountBar .pk-sbtn').forEach(b => b.addEventListener('click', () => {
     setGroupCount(pickState.groupCount + (b.id === 'pkCountPlus' ? 1 : -1));
   }));
-  $('#pkRaceGo').addEventListener('click', openRaceFromPick);
+  $('#pkRaceGo').addEventListener('click', () => toggleGroupChooser(true));
+  const gChooser = $('#pkGroupChooser');
+  if (gChooser) {
+    const gx = $('#pkGroupChooserClose'); if (gx) gx.addEventListener('click', () => toggleGroupChooser(false));
+    const go = (theme) => () => { toggleGroupChooser(false); openRaceFromPick(theme); };
+    const ga = $('#pkChooseAnimals'); if (ga) ga.addEventListener('click', go('animals'));
+    const gc = $('#pkChooseCars'); if (gc) gc.addEventListener('click', go('cars'));
+    const gr = $('#pkChooseRoulette'); if (gr) gr.addEventListener('click', go('roulette'));
+  }
   const r42go = $('#pkRace42Go');
   if (r42go) r42go.addEventListener('click', () => toggleOrderChooser(true));
   const chooser = $('#pkOrderChooser');
@@ -2561,11 +2660,18 @@ function bindEvents() {
     const chRace = $('#pkChooseRace42'); if (chRace) chRace.addEventListener('click', () => { toggleOrderChooser(false); openRace42(); });
     const chDrop = $('#pkChooseDrop'); if (chDrop) chDrop.addEventListener('click', () => { toggleOrderChooser(false); openDrop(); });
   }
-  const r42back = $('#race42Back');
-  if (r42back) r42back.addEventListener('click', closeRace42);
+  const udClose = $('#udRosterClose'); if (udClose) udClose.addEventListener('click', () => toggleUdRoster(false));
+  const udReset = $('#udRosterReset'); if (udReset) udReset.addEventListener('click', () => { resetExcluded(); updateAbsentUI(); updateUdRosterUI(); paintPick(); pushRosterToUdang(); });
+  const udList = $('#udRosterList');
+  if (udList) udList.addEventListener('click', e => {
+    const b = e.target.closest('button[data-udno]'); if (!b) return;
+    toggleExcluded(Number(b.dataset.udno)); updateAbsentUI(); updateUdRosterUI(); paintPick();
+    pushRosterToUdang();
+  });
+  window.addEventListener('message', onUdangMessage);
   const drBack = $('#drBack');
   if (drBack) drBack.addEventListener('click', closeDrop);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const p = $('#pkAbsent'); if (p && !p.hidden) { p.hidden = true; return; } const ch = $('#pkOrderChooser'); if (ch && !ch.hidden) { ch.hidden = true; return; } closeRace42(); if (current === 'drop') closeDrop(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const p = $('#pkAbsent'); if (p && !p.hidden) { p.hidden = true; return; } const ch = $('#pkOrderChooser'); if (ch && !ch.hidden) { ch.hidden = true; return; } const gh = $('#pkGroupChooser'); if (gh && !gh.hidden) { gh.hidden = true; return; } closeRace42(); if (current === 'drop') closeDrop(); } });
   $('#pkGroupGo').addEventListener('click', makeGroups);
   $('#pkPairGo').addEventListener('click', makePairs);
   $('#pkOdd').addEventListener('click', e => {
@@ -2668,11 +2774,7 @@ function init() {
   loadClean();
   loadChecklist();
   loadExcluded();
-  race42 = initRace42({
-    onReload: () => syncRace42Roster(),
-    onRosterDelete: (name) => { onRace42RosterDelete(name); toast(`${name} — 오늘 결석으로 제외했어요`); },
-    onRosterBulk: (names) => { onRace42RosterBulk(names); toast('명단에 맞춰 오늘 결석을 정리했어요'); },
-  });
+  race42 = { enter: enterUdang, leave: leaveUdang, state: () => udangState(), setDuration: (s) => udangCall('setDuration', s), getDuration: () => udangCall('getDuration') };
   dropGame = initDropGame({
     onToast: (m) => toast(m),
     onWinner: (ball) => {
@@ -2757,7 +2859,7 @@ function init() {
   // 서비스워커 (오프라인)
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=220').catch(() => {});
+      navigator.serviceWorker.register('sw.js?v=230').catch(() => {});
     });
   }
 }
@@ -2781,13 +2883,19 @@ window.CTV = {
     defaultMin: lunchDefaultMin,
     clean: { state: () => ({ ...clean, done: clean.done.slice() }), toggle: cleanToggle, pill: cleanPillClick, only: cleanOnlyToggle, reset: cleanReset, render: renderLunchClean },
   },
-  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode, groupCount: setGroupCount, openRace: openRaceFromPick, setNoAnim: (v) => { pickState.noAnim = !!v; }, isBusy: () => !!pickState.busy,
+  pick: { state: pickState, makeGroups, makePairs, pickOne, pickSkip, reset: pickResetExcluded, odd: oddPairMode, sizes: pairSizes, genderMode, setGender: setGenderMode, groupCount: setGroupCount, openRace: (theme) => openRaceFromPick(theme), setNoAnim: (v) => { pickState.noAnim = !!v; }, isBusy: () => !!pickState.busy,
     excluded: () => Array.from(pickState.excluded).sort((a, b) => a - b), toggleExcluded, resetExcluded, buildGroups: buildGroupsNow,
     pickedOne: () => Array.from(pickState.pickedOne).sort((a, b) => a - b), resetPickedOne: () => { pickState.pickedOne.clear(); paintPick(); } },
   race42: {
-    open: openRace42, close: closeRace42, isOpen: () => current === 'race42', state: () => (race42 ? race42.state() : null),
-    reload: () => syncRace42Roster(), duration: (s) => race42 && race42.setDuration(s), getDuration: () => (race42 ? race42.getDuration() : null),
-    leave: () => race42 && race42.leave(), enter: () => race42 && race42.enter(),
+    open: openRace42, close: closeRace42, isOpen: () => current === 'race42', state: () => udangState(),
+    reload: () => syncRace42Roster(), duration: (s) => udangCall('setDuration', s), getDuration: () => udangCall('getDuration'),
+    leave: leaveUdang, enter: enterUdang, roster: () => udangRosterList(), rosterOpen: () => toggleUdRoster(true), rosterClose: () => toggleUdRoster(false),
+  },
+  udang: {
+    open: openRace42, close: closeRace42, isOpen: () => current === 'race42', state: () => udangState(),
+    reload: () => syncRace42Roster(), duration: (s) => udangCall('setDuration', s), getDuration: () => udangCall('getDuration'),
+    leave: leaveUdang, enter: enterUdang, roster: () => udangRosterList(), rosterOpen: () => toggleUdRoster(true), rosterClose: () => toggleUdRoster(false),
+    api: (fn, arg) => udangCall(fn, arg),
   },
   drop: {
     open: openDrop, close: closeDrop, isOpen: () => current === 'drop', state: () => (dropGame ? dropGame.state() : null),
@@ -2795,7 +2903,8 @@ window.CTV = {
     speed: (v) => dropGame && dropGame.setSpeed(v), sound: (v) => dropGame && dropGame.setSound(v),
     enter: () => dropGame && dropGame.enter(), leave: () => dropGame && dropGame.leave(),
   },
-  chooser: { toggle: toggleOrderChooser, isOpen: () => { const el = $('#pkOrderChooser'); return !!(el && !el.hidden); } },
+  chooser: { toggle: toggleOrderChooser, isOpen: () => { const el = $('#pkOrderChooser'); return !!(el && !el.hidden); },
+             groupToggle: toggleGroupChooser, isGroupOpen: () => { const el = $('#pkGroupChooser'); return !!(el && !el.hidden); } },
   dock: { sub: () => railSub, open: openRailSub, back: showRailMain },
   race: {
     state: () => (raceScreen ? raceScreen.state() : null),
@@ -2854,7 +2963,7 @@ window.CTV = {
   lastPeriodIndex: (d) => { const dt = d ? new Date(d) : new Date(); const k = dayKeyOf(dt); return k ? lastPeriodIndexOf(S.settings.schedule, k) : -1; },
   dismissalOfDay: (d) => { const dt = d ? new Date(d) : new Date(); const k = dayKeyOf(dt); return k ? dismissalOfDay(S.settings.schedule, k) : null; },
   phaseLabelAt: (d) => phaseLabelAt(d ? new Date(d) : new Date()),
-  audio: { tick: tickSound, signal: signalSound, focus: focusBell },
+  audio: { tick: tickSound, countdownTick: countdownTickSound, timerEnd: timerEndSound, signal: signalSound, focus: focusBell },
   cleaning: {
     state: () => ({ playing: music.playing, name: music.name, rounds: music.rounds, finished: music.finished, broken: music.broken, usingFile: music.usingFile, repeats: repeatCount(), edit: cleaningEdit, showZones: S.settings.cleaning.showZones !== false }),
     audio: () => music.audio, play: cleaningPlay, pause: cleaningPause, repeat: setRepeat,

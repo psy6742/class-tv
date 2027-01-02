@@ -7,7 +7,7 @@
    · 결승 뒤 콤팩트 결과 모달 (흐린 레이스 화면 · 노란 1위 배너 · 이름 전원 · × 닫기 / ↻ 다시 달리기)
    · 🎡 룰렛: 낮의 놀이공원 — 왼쪽 영역 가운데 원판(아래 잘림 0) · 모둠 이름만(동물 그림 없음) · 모둠 수에 따라 글씨 크기 자동
      · LIVE 알약 없음 · 오른쪽 ‘순서’ 보드에 학생 이름까지 즉시 표시 (별도 결과 모달 없음) */
-import { $, $$, esc, clamp } from './util.js';
+import { $, $$, esc, clamp, josa as koJosa } from './util.js';
 import { raceStartSound, rouletteTickSound, rouletteWinSound, raceFanfare, setGameSound } from './audio.js';
 import { initGuestRace } from './guest-race.js';
 
@@ -29,14 +29,14 @@ export const MASCOTS = {
     { key: 'rabbit', name: '토끼', file: 'animal-8-rabbit' },
   ],
   cars: [
-    { key: 'sport', name: '빨강 스포츠카', file: 'car-1-sport' },
-    { key: 'purple', name: '보라 미니카', file: 'car-2-purple' },
-    { key: 'jeep', name: '초록 지프', file: 'car-3-jeep' },
-    { key: 'taxi', name: '노랑 택시', file: 'car-4-taxi' },
-    { key: 'police', name: '파랑 경찰차', file: 'car-5-police' },
-    { key: 'fire', name: '빨강 소방차', file: 'car-6-fire' },
-    { key: 'f1', name: '파랑 F1', file: 'car-7-f1' },
-    { key: 'beetle', name: '분홍 비틀', file: 'car-8-beetle' },
+    { key: 'sport',     name: '보라 스포츠카', file: 'car-1-sport' },
+    { key: 'jeep',      name: '초록 지프',     file: 'car-2-jeep' },
+    { key: 'taxi',      name: '노란 택시',     file: 'car-3-taxi' },
+    { key: 'bus',       name: '노란 스쿨버스', file: 'car-4-bus' },
+    { key: 'police',    name: '파란 경찰차',   file: 'car-5-police' },
+    { key: 'fire',      name: '빨간 소방차',   file: 'car-6-fire' },
+    { key: 'ambulance', name: '구급차',       file: 'car-7-ambulance' },
+    { key: 'truck',     name: '하늘색 트럭',   file: 'car-8-truck' },
   ],
 };
 export const THEMES = ['animals', 'cars', 'roulette'];
@@ -231,11 +231,7 @@ function progressAt(race, i, tau) {
 }
 
 function josa(name) {
-  const s = String(name || '').trim();
-  if (!s) return '가';
-  const c = s.charCodeAt(s.length - 1);
-  if (c >= 0xAC00 && c <= 0xD7A3) return ((c - 0xAC00) % 28) > 0 ? '이' : '가';
-  return '가';
+  return koJosa(name, '이/가');
 }
 function pad2(n) { return n < 10 ? '0' + n : String(n); }
 
@@ -305,6 +301,7 @@ export class RaceScreen {
   leave() {
     this._stopRace();
     this._stopSpin();
+    const sb = $('#rcSpin'); if (sb) sb.classList.remove('spin-q');
     this.guest.leave();
     $('#rcResult').hidden = true;
     $('#scr-race').classList.remove('showing-result');
@@ -373,6 +370,7 @@ export class RaceScreen {
     this._paintHud();
     $('#rcSpin').disabled = false;
     $('#rcSpin').textContent = '돌리기!';
+    $('#rcSpin').classList.remove('spin-q');
     $('#rcGo').disabled = false;
   }
 
@@ -689,8 +687,10 @@ export class RaceScreen {
     const target = base + Math.ceil((this.rot + turns * twoPi - base) / twoPi) * twoPi;
     const from = this.rot, delta = target - this.rot, dur = this.spinMs;
     this._setPhase('spin');
-    $('#rcSpin').disabled = true;
-    $('#rcSpin').textContent = '…';
+    const spinBtn = $('#rcSpin');
+    spinBtn.disabled = true;
+    spinBtn.classList.add('spin-q');      // v2.3 — 회전 중 중앙에 선명한 ?
+    spinBtn.textContent = '?';
     this._paintRouletteHud();
     const t0 = performance.now();
     let lastIdx = Math.floor(from / slice);
@@ -726,8 +726,10 @@ export class RaceScreen {
     this._setPhase('idle');
     this._drawWheel();
     this._paintRouletteHud();
-    $('#rcSpin').disabled = false;
-    $('#rcSpin').textContent = '돌리기!';
+    const sbEnd = $('#rcSpin');
+    sbEnd.classList.remove('spin-q');
+    sbEnd.disabled = false;
+    sbEnd.textContent = '돌리기!';
     if (this.remaining.length === 1) {
       // 마지막 남은 모둠은 자동으로 마지막 순번 — 결과 모달 없이 보드에 바로 이름까지 표시
       this._setPhase('run');

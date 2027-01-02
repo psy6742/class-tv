@@ -89,6 +89,72 @@ export function tickSound(secLeft = 1) {
   });
 }
 
+/* ───────── v2.3 — 타이머 마지막 3초 빠른 째깍 + 0초 강렬 종료음 ───────── */
+/** 마지막 3초 동안 끊이지 않게 빠른 박자로 울리는 째깍 (strength 1 → 1.3일수록 더 또렷하게) */
+export function countdownTickSound(strength = 1) {
+  return runSound((c, t) => {
+    const b = 0.92 + 0.42 * Math.max(0, strength - 1);
+    const click = (freq, at, dur, peak, type) => {
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(freq, at);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peak, at + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      osc.connect(g).connect(c.destination);
+      osc.start(at); osc.stop(at + dur + 0.02);
+    };
+    // 째 — 높고 짧은 막대 소리
+    click(1880, t, 0.045, 0.32 * b, 'triangle');
+    click(1880, t, 0.028, 0.085 * b, 'square');
+    // 깍 — 조금 낮게
+    click(1210, t + 0.078, 0.05, 0.30 * b, 'triangle');
+    click(1210, t + 0.078, 0.032, 0.08 * b, 'square');
+  });
+}
+
+/** 타이머 0초 — 교실 TV에서도 확실히 들리는 강렬한 종료음 (경적 버저 3연타 + 차임 팡파르 + 마무리 화음) */
+export function timerEndSound() {
+  return runSound((c, t) => {
+    let out = c.destination;
+    try {
+      const bus = c.createGain(); bus.gain.value = 1.18;
+      const comp = c.createDynamicsCompressor();
+      comp.threshold.value = -12; comp.knee.value = 12; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.2;
+      bus.connect(comp); comp.connect(c.destination); out = bus;
+    } catch (e) { out = c.destination; }
+    const hit = (freq, at, dur, peak, type, f2) => {
+      const osc = c.createOscillator(); const g = c.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(freq, at);
+      if (f2) osc.frequency.exponentialRampToValueAtTime(Math.max(30, f2), at + dur * 0.8);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peak, at + 0.012);
+      g.gain.setValueAtTime(peak * 0.82, at + dur * 0.55);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      osc.connect(g); g.connect(out); osc.start(at); osc.stop(at + dur + 0.03);
+    };
+    /* ① 강렬한 경적 버저 3연타 — 낮게 떨어지는 톱니 + 사각 + 옥타브 */
+    [0, 0.26, 0.52].forEach((dt) => {
+      hit(392, t + dt, 0.24, 0.36, 'sawtooth', 330);
+      hit(196, t + dt, 0.24, 0.28, 'square');
+      hit(784, t + dt, 0.2, 0.14, 'triangle');
+    });
+    /* ② 밝은 차임 팡파르 — 도미넌트에서 으뜸음으로 올라가는 5음 */
+    const fan = [[N.G5, 0.84], [N.C6, 0.97], [N.E6, 1.10], [N.G6, 1.23], [N.C7, 1.42]];
+    fan.forEach(([f, dt], i) => {
+      const last = i === fan.length - 1;
+      hit(f, t + dt, last ? 1.3 : 0.34, last ? 0.42 : 0.34, 'sine');
+      hit(f * 2, t + dt, last ? 0.9 : 0.3, last ? 0.16 : 0.12, 'triangle');
+      hit(f * 0.5, t + dt, last ? 1.1 : 0.3, last ? 0.2 : 0.14, 'square');
+    });
+    /* ③ 마무리 C 메이저 화음 — 길게 울려 끝을 확실히 */
+    [[N.C6, 0.24], [N.E6, 0.2], [N.G6, 0.2], [N.C7, 0.3]].forEach(([f, v]) => {
+      hit(f, t + 1.42, 1.25, v, 'sine');
+      hit(f * 2, t + 1.42, 0.8, v * 0.35, 'triangle');
+    });
+  });
+}
+
 /** 집중 신호등 색 변경(재클릭 포함) — 조금 더 강렬하고 또렷한 효과음 */
 export function signalSound(lv = 'y') {
   return runSound((c, t) => {
